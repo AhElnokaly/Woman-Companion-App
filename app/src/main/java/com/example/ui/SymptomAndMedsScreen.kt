@@ -41,6 +41,7 @@ import com.example.ui.symptoms.BpStatus
 import com.example.ui.symptoms.MedicalReportDialog
 import com.example.ui.symptoms.getBpStatus
 import com.example.viewmodel.WomanCompanionViewModel
+import kotlinx.coroutines.launch
 
 // --- Symptoms & Medications Screen ---
 @OptIn(ExperimentalLayoutApi::class)
@@ -64,13 +65,16 @@ fun SymptomAndMedsScreen(
     var showAddBpDialog by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
     var viewingDoseHistoryMed by remember { mutableStateOf<MedicationLog?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        AnimatedContent(
-            targetState = isSymptomsDataLoaded,
-            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
-            label = "symptoms_load_transition"
-        ) { loaded ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = isSymptomsDataLoaded,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
+                label = "symptoms_load_transition"
+            ) { loaded ->
             if (!loaded) {
                 SymptomsSkeletonLoader(
                     modifier = Modifier
@@ -344,7 +348,22 @@ fun SymptomAndMedsScreen(
                                     )
                                 }
                             }
-                            IconButton(onClick = { viewModel.deleteSymptom(sym) }) {
+                            IconButton(
+                                onClick = {
+                                    viewModel.deleteSymptom(sym)
+                                    coroutineScope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        val res = snackbarHostState.showSnackbar(
+                                            message = "تم حذف العرض",
+                                            actionLabel = "تراجع",
+                                            duration = SnackbarDuration.Short
+                                        )
+                                        if (res == SnackbarResult.ActionPerformed) {
+                                            viewModel.restoreSymptom(sym)
+                                        }
+                                    }
+                                }
+                            ) {
                                 Icon(Icons.Default.Delete, contentDescription = "حذف", tint = SoftTheme.RedDanger)
                             }
                         }
@@ -504,7 +523,22 @@ fun SymptomAndMedsScreen(
                                     }
                                 }
                             }
-                            IconButton(onClick = { viewModel.deleteBloodPressureLog(log) }) {
+                            IconButton(
+                                onClick = {
+                                    viewModel.deleteBloodPressureLog(log)
+                                    coroutineScope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        val res = snackbarHostState.showSnackbar(
+                                            message = "تم حذف قياس الضغط",
+                                            actionLabel = "تراجع",
+                                            duration = SnackbarDuration.Short
+                                        )
+                                        if (res == SnackbarResult.ActionPerformed) {
+                                            viewModel.restoreBloodPressureLog(log)
+                                        }
+                                    }
+                                }
+                            ) {
                                 Icon(Icons.Default.Delete, contentDescription = "حذف القياس", tint = SoftTheme.RedDanger)
                             }
                         }
@@ -513,6 +547,14 @@ fun SymptomAndMedsScreen(
             }
         }
             }
+        }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 84.dp, start = 16.dp, end = 16.dp)
+            )
         }
     }
 

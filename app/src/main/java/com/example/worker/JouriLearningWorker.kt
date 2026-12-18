@@ -18,6 +18,7 @@ import com.example.data.JouriLearningEngine
 import com.example.data.PregnancyEntity
 import com.example.reminder.ReminderScheduler
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 class JouriLearningWorker(
@@ -54,13 +55,15 @@ class JouriLearningWorker(
 
         fun enqueueOnNewData(context: Context, force: Boolean = false) {
             val appCtx = context.applicationContext
-            val prefs = appCtx.getSharedPreferences(ReminderScheduler.PREFS_NAME, Context.MODE_PRIVATE)
+            val prefsRepo = com.example.data.AppPreferencesRepository.getInstance(appCtx)
             val now = System.currentTimeMillis()
-            val lastEnqueue = prefs.getLong(JouriLearningEngine.PREF_KEY_LAST_DEBOUNCE_AT, 0L)
+            val lastEnqueue = prefsRepo.snapshotBlocking().jouriLearningLastDebounceAt
             if (!force && (now - lastEnqueue) < 90_000L) {
                 return
             }
-            prefs.edit().putLong(JouriLearningEngine.PREF_KEY_LAST_DEBOUNCE_AT, now).apply()
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                prefsRepo.updateJouriLearningLastDebounce(now)
+            }
 
             val request = OneTimeWorkRequestBuilder<JouriLearningWorker>()
                 .setInitialDelay(if (force) 0L else 5L, TimeUnit.SECONDS)
@@ -75,10 +78,11 @@ class JouriLearningWorker(
         suspend fun runEvolutionPass(appCtx: Context): com.example.data.JouriMemoryProfile {
             val db = AppDatabase.getDatabase(appCtx)
             val dao = db.womanCompanionDao()
-            val prefs = appCtx.getSharedPreferences(ReminderScheduler.PREFS_NAME, Context.MODE_PRIVATE)
-            val extraWaterMl = prefs.getInt(ReminderScheduler.PREF_WEATHER_EXTRA_WATER, 0)
+            val prefsRepo = com.example.data.AppPreferencesRepository.getInstance(appCtx)
+            val prefsSnapshot = prefsRepo.snapshot()
+            val extraWaterMl = prefsSnapshot.weatherExtraWaterMl
 
-            val previous = JouriLearningEngine.loadProfile(appCtx)
+            val previous = prefsSnapshot.jouriMemory
             val pregnancy: PregnancyEntity? = dao.getPregnancy()
             val waterLogs = dao.getAllWaterLogsFlow().firstOrNull() ?: emptyList()
             val symptomLogs = dao.getAllSymptomLogsFlow().firstOrNull() ?: emptyList()
@@ -137,7 +141,7 @@ class JouriLearningWorker(
                 }
             }
 
-            JouriLearningEngine.saveProfile(appCtx, evolved)
+            JouriLearningEngine.saveProfileAsync(appCtx, evolved)
             return evolved
         }
 

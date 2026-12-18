@@ -78,14 +78,7 @@ fun ModernBentoGrid(
     val progression = viewModel.getPregnancyProgression()
     val isPregnant = pregnancy?.isPregnant == true
 
-    val todayStart = remember {
-        Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-    }
+    val todayStart by viewModel.todayStartMillisState.collectAsState()
 
     // Water calculations
     val todayWaterMl = remember(allWaterLogs, todayStart) {

@@ -37,6 +37,12 @@ class StepCounterService : Service() {
     companion object {
         const val ACTION_RESET_TODAY_STEPS = "com.example.service.ACTION_RESET_TODAY_STEPS"
         const val ACTION_REINIT_SENSORS = "com.example.service.ACTION_REINIT_SENSORS"
+        const val ACTION_ADD_MANUAL_STEPS = "com.example.service.ACTION_ADD_MANUAL_STEPS"
+        const val EXTRA_MANUAL_STEPS = "extra_manual_steps"
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
     }
 
     private val CHANNEL_ID = "step_counter_channel"
@@ -55,11 +61,27 @@ class StepCounterService : Service() {
     private var lastNotificationTime = 0L
     private var lastNotifiedSteps = 0
 
-    // Shared preferences key for robust step counting persistence
-    private val PREFS_NAME = "woman_companion_prefs"
-    private val KEY_LAST_SENSOR_VALUE = "last_sensor_value"
-    private val KEY_DAY_START_SENSOR_VALUE = "day_start_sensor_value"
-    private val KEY_LAST_KNOWN_DAY = "last_known_day"
+    private lateinit var prefsRepository: com.example.data.AppPreferencesRepository
+    @Volatile private var cachedLastSensorValue: Int = -1
+    @Volatile private var cachedDayStartSensorValue: Int = -1
+    @Volatile private var cachedLastKnownDay: Long = -1L
+    @Volatile private var isInitialLoadDone: Boolean = false
+
+    private fun persistSensorCalibrationAsync(
+        lastKnownDay: Long? = null,
+        dayStartSensorValue: Int? = null,
+        lastSensorValue: Int? = null,
+        clearDayStartSensorValue: Boolean = false
+    ) {
+        serviceScope.launch {
+            prefsRepository.updateStepSensorCalibration(
+                lastKnownDay = lastKnownDay,
+                dayStartSensorValue = dayStartSensorValue,
+                lastSensorValue = lastSensorValue,
+                clearDayStartSensorValue = clearDayStartSensorValue
+            )
+        }
+    }
 
     private val stepListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent?) {
@@ -67,44 +89,52 @@ class StepCounterService : Service() {
             when (event.sensor.type) {
                 Sensor.TYPE_STEP_COUNTER -> {
                     val currentSensorValue = event.values[0].toInt()
-                    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     val today = getStartOfDay()
-                    val lastKnownDay = prefs.getLong(KEY_LAST_KNOWN_DAY, -1L)
+                    val lastKnownDay = cachedLastKnownDay
 
                     if (lastKnownDay != today) {
                         // Midnight rollover! Reset daily count baseline
                         synchronized(this@StepCounterService) {
                             todaySteps = 0
                         }
-                        prefs.edit()
-                            .putLong(KEY_LAST_KNOWN_DAY, today)
-                            .putInt(KEY_DAY_START_SENSOR_VALUE, currentSensorValue)
-                            .putInt(KEY_LAST_SENSOR_VALUE, currentSensorValue)
-                            .apply()
+                        cachedLastKnownDay = today
+                        cachedDayStartSensorValue = currentSensorValue
+                        cachedLastSensorValue = currentSensorValue
+                        persistSensorCalibrationAsync(
+                            lastKnownDay = today,
+                            dayStartSensorValue = currentSensorValue,
+                            lastSensorValue = currentSensorValue
+                        )
 
                         saveTodaySteps(0)
                     } else {
-                        var dayStartVal = prefs.getInt(KEY_DAY_START_SENSOR_VALUE, -1)
-                        val lastSensorVal = prefs.getInt(KEY_LAST_SENSOR_VALUE, -1)
+                        var dayStartVal = cachedDayStartSensorValue
+                        val lastSensorVal = cachedLastSensorValue
 
                         if (dayStartVal == -1 || lastSensorVal == -1) {
-                            dayStartVal = currentSensorValue
-                            prefs.edit()
-                                .putInt(KEY_DAY_START_SENSOR_VALUE, currentSensorValue)
-                                .putInt(KEY_LAST_SENSOR_VALUE, currentSensorValue)
-                                .apply()
+                            val alreadyLogged = synchronized(this@StepCounterService) { todaySteps }
+                            dayStartVal = currentSensorValue - alreadyLogged
+                            cachedDayStartSensorValue = dayStartVal
+                            cachedLastSensorValue = currentSensorValue
+                            persistSensorCalibrationAsync(
+                                dayStartSensorValue = dayStartVal,
+                                lastSensorValue = currentSensorValue
+                            )
                         } else if (currentSensorValue < lastSensorVal) {
                             // Phone rebooted mid-day; adjust baseline so today's accumulated count is preserved
                             val stepsBeforeReboot = synchronized(this@StepCounterService) { todaySteps }
                             dayStartVal = currentSensorValue - stepsBeforeReboot
-                            prefs.edit()
-                                .putInt(KEY_DAY_START_SENSOR_VALUE, dayStartVal)
-                                .putInt(KEY_LAST_SENSOR_VALUE, currentSensorValue)
-                                .apply()
+                            cachedDayStartSensorValue = dayStartVal
+                            cachedLastSensorValue = currentSensorValue
+                            persistSensorCalibrationAsync(
+                                dayStartSensorValue = dayStartVal,
+                                lastSensorValue = currentSensorValue
+                            )
                         }
 
                         val computedSteps = (currentSensorValue - dayStartVal).coerceAtLeast(0)
-                        prefs.edit().putInt(KEY_LAST_SENSOR_VALUE, currentSensorValue).apply()
+                        cachedLastSensorValue = currentSensorValue
+                        persistSensorCalibrationAsync(lastSensorValue = currentSensorValue)
 
                         synchronized(this@StepCounterService) {
                             todaySteps = computedSteps
@@ -137,19 +167,23 @@ class StepCounterService : Service() {
     }
 
     private fun checkDayBoundaryFallback() {
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val today = getStartOfDay()
-        val lastKnownDay = prefs.getLong(KEY_LAST_KNOWN_DAY, -1L)
+        val lastKnownDay = cachedLastKnownDay
         if (lastKnownDay != today) {
             synchronized(this) {
                 todaySteps = 0
             }
-            val lastSensorVal = prefs.getInt(KEY_LAST_SENSOR_VALUE, -1)
-            val editor = prefs.edit().putLong(KEY_LAST_KNOWN_DAY, today)
+            val lastSensorVal = cachedLastSensorValue
+            cachedLastKnownDay = today
             if (lastSensorVal != -1) {
-                editor.putInt(KEY_DAY_START_SENSOR_VALUE, lastSensorVal)
+                cachedDayStartSensorValue = lastSensorVal
+                persistSensorCalibrationAsync(
+                    lastKnownDay = today,
+                    dayStartSensorValue = lastSensorVal
+                )
+            } else {
+                persistSensorCalibrationAsync(lastKnownDay = today)
             }
-            editor.apply()
             saveTodaySteps(0, forceImmediate = true)
         }
     }
@@ -159,6 +193,7 @@ class StepCounterService : Service() {
     override fun onCreate() {
         super.onCreate()
         database = AppDatabase.getDatabase(applicationContext)
+        prefsRepository = com.example.data.AppPreferencesRepository.getInstance(applicationContext)
         createNotificationChannel()
 
         // Start Foreground Service safely
@@ -169,19 +204,25 @@ class StepCounterService : Service() {
                 startForeground(NOTIFICATION_ID, getNotification(todaySteps))
             }
         } catch (e: SecurityException) {
+            isRunning = false
             Log.e("StepCounterService", "Missing permission for health foreground service", e)
             stopSelf()
             return
         }
 
+        isRunning = true
         loadTodayStepsAndInitSensors()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_RESET_TODAY_STEPS -> handleManualResetTodaySteps()
+            ACTION_ADD_MANUAL_STEPS -> {
+                val stepsToAdd = intent.getIntExtra(EXTRA_MANUAL_STEPS, 0)
+                handleManualAddSteps(stepsToAdd)
+            }
             ACTION_REINIT_SENSORS -> {
-                if (stepSensor == null) {
+                if (isInitialLoadDone && stepSensor == null) {
                     initializeSensors()
                 }
             }
@@ -190,22 +231,59 @@ class StepCounterService : Service() {
         return START_STICKY
     }
 
+    private fun handleManualAddSteps(stepsToAdd: Int) {
+        if (stepsToAdd <= 0) return
+        pendingPersistJob?.cancel()
+        serviceScope.launch {
+            stepsMutex.withLock {
+                checkDayBoundaryFallback()
+                val today = getStartOfDay()
+                val dbSteps = database.womanCompanionDao().getStepLogForDate(today)?.steps
+                val updatedSteps = synchronized(this@StepCounterService) {
+                    todaySteps = dbSteps ?: (todaySteps + stepsToAdd)
+                    todaySteps
+                }
+                if (cachedLastSensorValue != -1) {
+                    cachedDayStartSensorValue = cachedLastSensorValue - updatedSteps
+                    prefsRepository.updateStepSensorCalibration(
+                        lastKnownDay = today,
+                        dayStartSensorValue = cachedDayStartSensorValue
+                    )
+                } else if (cachedDayStartSensorValue != -1) {
+                    cachedDayStartSensorValue -= stepsToAdd
+                    prefsRepository.updateStepSensorCalibration(
+                        lastKnownDay = today,
+                        dayStartSensorValue = cachedDayStartSensorValue
+                    )
+                }
+                updateNotification(force = true)
+            }
+        }
+    }
+
     private fun handleManualResetTodaySteps() {
+        pendingPersistJob?.cancel()
         serviceScope.launch {
             stepsMutex.withLock {
                 synchronized(this@StepCounterService) {
                     todaySteps = 0
                 }
-                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val today = getStartOfDay()
-                val lastSensorVal = prefs.getInt(KEY_LAST_SENSOR_VALUE, -1)
-                val editor = prefs.edit().putLong(KEY_LAST_KNOWN_DAY, today)
+                val lastSensorVal = cachedLastSensorValue
+                cachedLastKnownDay = today
                 if (lastSensorVal != -1) {
-                    editor.putInt(KEY_DAY_START_SENSOR_VALUE, lastSensorVal)
+                    cachedDayStartSensorValue = lastSensorVal
+                    prefsRepository.updateStepSensorCalibration(
+                        lastKnownDay = today,
+                        dayStartSensorValue = lastSensorVal
+                    )
                 } else {
-                    editor.remove(KEY_DAY_START_SENSOR_VALUE)
+                    cachedDayStartSensorValue = -1
+                    prefsRepository.updateStepSensorCalibration(
+                        lastKnownDay = today,
+                        clearDayStartSensorValue = true
+                    )
                 }
-                editor.apply()
 
                 val dao = database.womanCompanionDao()
                 val existing = dao.getStepLogForDate(today)
@@ -228,12 +306,44 @@ class StepCounterService : Service() {
     private fun loadTodayStepsAndInitSensors() {
         serviceScope.launch {
             stepsMutex.withLock {
-                checkDayBoundaryFallback()
+                val snap = prefsRepository.snapshot()
+                cachedLastSensorValue = snap.stepLastSensorValue
+                cachedDayStartSensorValue = snap.stepDayStartSensorValue
+                cachedLastKnownDay = snap.stepLastKnownDay
+
                 val today = getStartOfDay()
                 val existing = database.womanCompanionDao().getStepLogForDate(today)
+                val dbStepsToday = existing?.steps ?: 0
                 synchronized(this@StepCounterService) {
-                    todaySteps = existing?.steps ?: 0
+                    todaySteps = dbStepsToday
                 }
+
+                if (cachedLastKnownDay != today) {
+                    cachedLastKnownDay = today
+                    if (cachedLastSensorValue != -1) {
+                        cachedDayStartSensorValue = cachedLastSensorValue - dbStepsToday
+                        prefsRepository.updateStepSensorCalibration(
+                            lastKnownDay = today,
+                            dayStartSensorValue = cachedDayStartSensorValue
+                        )
+                    } else {
+                        cachedDayStartSensorValue = -1
+                        prefsRepository.updateStepSensorCalibration(
+                            lastKnownDay = today,
+                            clearDayStartSensorValue = true
+                        )
+                    }
+                } else if (cachedLastSensorValue != -1 && cachedDayStartSensorValue != -1) {
+                    val sensorSteps = (cachedLastSensorValue - cachedDayStartSensorValue).coerceAtLeast(0)
+                    if (dbStepsToday != sensorSteps) {
+                        cachedDayStartSensorValue = cachedLastSensorValue - dbStepsToday
+                        prefsRepository.updateStepSensorCalibration(
+                            dayStartSensorValue = cachedDayStartSensorValue
+                        )
+                    }
+                }
+
+                isInitialLoadDone = true
                 updateNotification()
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                     initializeSensors()
@@ -373,6 +483,7 @@ class StepCounterService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         super.onDestroy()
         try {
             sensorManager?.unregisterListener(stepListener)

@@ -696,9 +696,18 @@ fun LiveNutrientSimulatorWidget(
                     // Button to add this food directly
                     Button(
                         onClick = {
+                            val modifiers = buildList {
+                                if (sugarSpoons > 0) add("$sugarSpoons ملعقة سكر")
+                                if (useWholeMilk) add("حليب كامل")
+                            }
+                            val formattedDesc = if (modifiers.isEmpty()) {
+                                food.name
+                            } else {
+                                "${food.name} (${modifiers.joinToString(" + ")})"
+                            }
                             viewModel.addNutritionMeal(
-                                mealType = if (food.category == "drink") "مشروب" else "وجبة",
-                                description = "${food.name} (معدّل: $sugarSpoons ملعقة سكر${if (useWholeMilk) " + حليب كامل" else ""})",
+                                mealType = if (food.category == "drink" || food.category == "herb") "مشروب" else "وجبة",
+                                description = formattedDesc,
                                 calories = calculatedCalories,
                                 iron = food.ironMg,
                                 folate = food.vitaminB_Mg * 100.0,
@@ -709,9 +718,14 @@ fun LiveNutrientSimulatorWidget(
                                 fat = calculatedFat,
                                 sugar = calculatedSugar,
                                 fiber = calculatedFiber,
-                                waterBenefit = calculatedWaterBenefit
+                                waterBenefit = calculatedWaterBenefit,
+                                potassium = food.potassiumMg,
+                                sodium = food.sodiumMg,
+                                magnesium = food.magnesiumMg,
+                                vitaminC = food.vitaminC_Mg,
+                                vitaminA = food.vitaminA_Mcg
                             )
-                            android.widget.Toast.makeText(context, "تم تسجيل ${food.name} والإضافات بنجاح! 🎉", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context, "تم تسجيل ${food.name} بنجاح! 🎉", android.widget.Toast.LENGTH_SHORT).show()
                             
                             // reset fields
                             searchQuery = ""

@@ -25,6 +25,7 @@ fun EgyptianFoodSearchWidget(
     viewModel: WomanCompanionViewModel,
     onNavigateToNutrition: () -> Unit = {}
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("all") }
     val presetFoods = remember { EgyptianFoodRepository.presetFoods }
@@ -41,7 +42,12 @@ fun EgyptianFoodSearchWidget(
     val filteredFoods = remember(searchQuery, selectedCategory) {
         val normQuery = EgyptianFoodRepository.normalizeText(searchQuery.trim().lowercase())
         presetFoods.filter { food ->
-            val matchesCategory = (selectedCategory == "all" || food.category == selectedCategory)
+            val matchesCategory = when (selectedCategory) {
+                "all" -> true
+                "vegetable" -> food.category == "vegetable" || food.category == "leafy_green"
+                "drink" -> food.category == "drink" || food.category == "herb"
+                else -> food.category == selectedCategory
+            }
             val matchesQuery = normQuery.isBlank() ||
                 EgyptianFoodRepository.normalizeText(food.name).contains(normQuery) ||
                 EgyptianFoodRepository.normalizeText(food.keywords).contains(normQuery)
@@ -149,13 +155,13 @@ fun EgyptianFoodSearchWidget(
                             Button(
                                 onClick = {
                                     viewModel.addNutritionMeal(
-                                        mealType = "وجبة مصرية",
+                                        mealType = if (food.category == "drink" || food.category == "herb") "مشروب" else "وجبة مصرية",
                                         description = food.name,
                                         calories = food.calories,
                                         iron = food.ironMg,
-                                        folate = 0.0,
+                                        folate = food.vitaminB_Mg * 100.0,
                                         calcium = food.calciumMg,
-                                        omega3 = 0.0,
+                                        omega3 = food.vitaminD_Mcg * 0.1,
                                         protein = food.protein,
                                         carbs = food.carbs,
                                         fat = food.fat,
@@ -163,8 +169,16 @@ fun EgyptianFoodSearchWidget(
                                         fiber = food.fiberG,
                                         waterBenefit = food.waterBenefitMl,
                                         potassium = food.potassiumMg,
-                                        sodium = food.sodiumMg
+                                        sodium = food.sodiumMg,
+                                        magnesium = food.magnesiumMg,
+                                        vitaminC = food.vitaminC_Mg,
+                                        vitaminA = food.vitaminA_Mcg
                                     )
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "تمت إضافة ${food.name} لسجل اليوم ✓",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.SoftPink),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),

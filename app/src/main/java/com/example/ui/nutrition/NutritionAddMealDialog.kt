@@ -18,10 +18,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.EgyptianFoodEntity
 import com.example.data.EgyptianFoodRepository
+import com.example.data.NutritionLog
 import com.example.ui.SoftTheme
 
 @Composable
 fun NutritionAddMealDialog(
+    initialMeal: NutritionLog? = null,
     onDismissRequest: () -> Unit,
     onSaveMeal: (
         mealType: String,
@@ -36,10 +38,17 @@ fun NutritionAddMealDialog(
         fat: Double,
         sugar: Double,
         fiber: Double,
-        waterBenefit: Int
+        waterBenefit: Int,
+        potassium: Double,
+        sodium: Double,
+        magnesium: Double,
+        vitaminC: Double,
+        vitaminA: Double
     ) -> Unit
 ) {
-    var activeDialogTab by remember { mutableStateOf("smart") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isEditing = initialMeal != null
+    var activeDialogTab by remember(initialMeal?.id) { mutableStateOf(if (isEditing) "manual" else "smart") }
     var selectedCategoryKey by remember { mutableStateOf("meal") }
     var selectedFood by remember { mutableStateOf<EgyptianFoodEntity?>(null) }
     var quantityValue by remember { mutableStateOf(1) }
@@ -47,21 +56,25 @@ fun NutritionAddMealDialog(
     var addOliveOil by remember { mutableStateOf(false) }
     var addLemon by remember { mutableStateOf(false) }
 
-    var mealTypeInput by remember { mutableStateOf("breakfast") }
-    var mealDescInput by remember { mutableStateOf("") }
-    var calorieInput by remember { mutableStateOf("") }
+    fun formatNum(v: Double): String = if (v > 0.0) {
+        if (v % 1.0 == 0.0) v.toInt().toString() else v.toString()
+    } else ""
 
-    var ironInput by remember { mutableStateOf("") }
-    var folateInput by remember { mutableStateOf("") }
-    var calciumInput by remember { mutableStateOf("") }
-    var omega3Input by remember { mutableStateOf("") }
+    var mealTypeInput by remember(initialMeal?.id) { mutableStateOf(initialMeal?.mealType ?: "breakfast") }
+    var mealDescInput by remember(initialMeal?.id) { mutableStateOf(initialMeal?.description ?: "") }
+    var calorieInput by remember(initialMeal?.id) { mutableStateOf(if ((initialMeal?.calories ?: 0) > 0) initialMeal!!.calories.toString() else "") }
 
-    var proteinInput by remember { mutableStateOf("") }
-    var carbsInput by remember { mutableStateOf("") }
-    var fatInput by remember { mutableStateOf("") }
-    var sugarInput by remember { mutableStateOf("") }
-    var fiberInput by remember { mutableStateOf("") }
-    var waterBenefitInput by remember { mutableStateOf("") }
+    var ironInput by remember(initialMeal?.id) { mutableStateOf(formatNum(initialMeal?.ironMg ?: 0.0)) }
+    var folateInput by remember(initialMeal?.id) { mutableStateOf(formatNum(initialMeal?.folateMcg ?: 0.0)) }
+    var calciumInput by remember(initialMeal?.id) { mutableStateOf(formatNum(initialMeal?.calciumMg ?: 0.0)) }
+    var omega3Input by remember(initialMeal?.id) { mutableStateOf(formatNum(initialMeal?.omega3G ?: 0.0)) }
+
+    var proteinInput by remember(initialMeal?.id) { mutableStateOf(formatNum(initialMeal?.proteinG ?: 0.0)) }
+    var carbsInput by remember(initialMeal?.id) { mutableStateOf(formatNum(initialMeal?.carbsG ?: 0.0)) }
+    var fatInput by remember(initialMeal?.id) { mutableStateOf(formatNum(initialMeal?.fatG ?: 0.0)) }
+    var sugarInput by remember(initialMeal?.id) { mutableStateOf(formatNum(initialMeal?.sugarG ?: 0.0)) }
+    var fiberInput by remember(initialMeal?.id) { mutableStateOf(formatNum(initialMeal?.fiberG ?: 0.0)) }
+    var waterBenefitInput by remember(initialMeal?.id) { mutableStateOf(if ((initialMeal?.waterBenefitMl ?: 0) > 0) initialMeal!!.waterBenefitMl.toString() else "") }
 
     val presetFoods = remember { EgyptianFoodRepository.presetFoods }
     val categories = listOf(
@@ -91,7 +104,7 @@ fun NutritionAddMealDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "إضافة وجبة طعام 🥗",
+                    text = if (isEditing) "تعديل الوجبة ✏️" else "إضافة وجبة طعام 🥗",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = SoftTheme.SoftPink
@@ -156,17 +169,18 @@ fun NutritionAddMealDialog(
                 }
 
                 if (activeDialogTab == "manual") {
+                    val manualFieldColors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = SoftTheme.SoftPink,
+                        unfocusedBorderColor = SoftTheme.SoftGray,
+                        focusedTextColor = SoftTheme.TextWhite,
+                        unfocusedTextColor = SoftTheme.TextWhite
+                    )
                     // Manual input layout
                     OutlinedTextField(
                         value = mealDescInput,
                         onValueChange = { mealDescInput = it },
                         label = { Text("تفاصيل الوجبة (مثال: طبق سلطة وبيضة مسلوقة)") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = SoftTheme.SoftPink,
-                            unfocusedBorderColor = SoftTheme.SoftGray,
-                            focusedTextColor = SoftTheme.TextWhite,
-                            unfocusedTextColor = SoftTheme.TextWhite
-                        ),
+                        colors = manualFieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -175,12 +189,7 @@ fun NutritionAddMealDialog(
                         onValueChange = { calorieInput = it },
                         label = { Text("السعرات المقدرة (سعرة)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = SoftTheme.SoftPink,
-                            unfocusedBorderColor = SoftTheme.SoftGray,
-                            focusedTextColor = SoftTheme.TextWhite,
-                            unfocusedTextColor = SoftTheme.TextWhite
-                        ),
+                        colors = manualFieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -192,6 +201,7 @@ fun NutritionAddMealDialog(
                             onValueChange = { ironInput = it },
                             label = { Text("حديد ملجم") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = manualFieldColors,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -199,6 +209,7 @@ fun NutritionAddMealDialog(
                             onValueChange = { folateInput = it },
                             label = { Text("فوليك مكجم") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = manualFieldColors,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -209,6 +220,7 @@ fun NutritionAddMealDialog(
                             onValueChange = { calciumInput = it },
                             label = { Text("كالسيوم ملجم") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = manualFieldColors,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -216,6 +228,7 @@ fun NutritionAddMealDialog(
                             onValueChange = { omega3Input = it },
                             label = { Text("أوميجا3 جم") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = manualFieldColors,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -228,6 +241,7 @@ fun NutritionAddMealDialog(
                             onValueChange = { proteinInput = it },
                             label = { Text("بروتين جم") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = manualFieldColors,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -235,6 +249,7 @@ fun NutritionAddMealDialog(
                             onValueChange = { carbsInput = it },
                             label = { Text("نشويات جم") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = manualFieldColors,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -245,6 +260,7 @@ fun NutritionAddMealDialog(
                             onValueChange = { fatInput = it },
                             label = { Text("دهون جم") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = manualFieldColors,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -252,6 +268,7 @@ fun NutritionAddMealDialog(
                             onValueChange = { sugarInput = it },
                             label = { Text("سكريات جم") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = manualFieldColors,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -262,6 +279,7 @@ fun NutritionAddMealDialog(
                             onValueChange = { fiberInput = it },
                             label = { Text("ألياف جم") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = manualFieldColors,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -269,6 +287,7 @@ fun NutritionAddMealDialog(
                             onValueChange = { waterBenefitInput = it },
                             label = { Text("مياه مستفادة مل") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = manualFieldColors,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -286,9 +305,18 @@ fun NutritionAddMealDialog(
 
                         Button(
                             onClick = {
+                                val trimmedDesc = mealDescInput.trim()
+                                if (trimmedDesc.isEmpty()) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "يرجى كتابة وصف الوجبة قبل الحفظ",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                    return@Button
+                                }
                                 onSaveMeal(
                                     mealTypeInput,
-                                    mealDescInput,
+                                    trimmedDesc,
                                     calorieInput.toIntOrNull() ?: 0,
                                     ironInput.toDoubleOrNull() ?: 0.0,
                                     folateInput.toDoubleOrNull() ?: 0.0,
@@ -299,13 +327,20 @@ fun NutritionAddMealDialog(
                                     fatInput.toDoubleOrNull() ?: 0.0,
                                     sugarInput.toDoubleOrNull() ?: 0.0,
                                     fiberInput.toDoubleOrNull() ?: 0.0,
-                                    waterBenefitInput.toIntOrNull() ?: 0
+                                    waterBenefitInput.toIntOrNull() ?: 0,
+                                    initialMeal?.potassiumMg ?: 0.0,
+                                    initialMeal?.sodiumMg ?: 0.0,
+                                    initialMeal?.magnesiumMg ?: 0.0,
+                                    initialMeal?.vitaminC_Mg ?: 0.0,
+                                    initialMeal?.vitaminA_Mcg ?: 0.0
                                 )
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.SoftPink),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
                         ) {
-                            Text("حفظ")
+                            Text(if (isEditing) "حفظ التعديلات" else "حفظ")
                         }
                     }
                 } else {
@@ -341,10 +376,16 @@ fun NutritionAddMealDialog(
 
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("2. اختاري الصنف الفرعي: 🍽️", style = MaterialTheme.typography.bodySmall, color = SoftTheme.SoftPink, fontWeight = FontWeight.Bold)
-                    val currentCategoryFoods = presetFoods.filter { it.category == selectedCategoryKey }
+                    val currentCategoryFoods = presetFoods.filter {
+                        when (selectedCategoryKey) {
+                            "vegetable" -> it.category == "vegetable" || it.category == "leafy_green"
+                            "drink" -> it.category == "drink" || it.category == "herb"
+                            else -> it.category == selectedCategoryKey
+                        }
+                    }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        currentCategoryFoods.take(15).forEach { food ->
+                        currentCategoryFoods.forEach { food ->
                             val isSel = selectedFood?.id == food.id
                             Row(
                                 modifier = Modifier
@@ -495,7 +536,12 @@ fun NutritionAddMealDialog(
                                         totalFat,
                                         totalSugar,
                                         totalFiber,
-                                        totalWater
+                                        totalWater,
+                                        food.potassiumMg * quantityValue,
+                                        food.sodiumMg * quantityValue,
+                                        food.magnesiumMg * quantityValue,
+                                        food.vitaminC_Mg * quantityValue,
+                                        food.vitaminA_Mcg * quantityValue
                                     )
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.MintTeal),

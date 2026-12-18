@@ -8,11 +8,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -20,6 +22,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,10 +40,52 @@ fun StepPedometerDashboard(
     val settingsState by viewModel.appLockSettingsState.collectAsStateWithLifecycle()
     val pregnancyState by viewModel.pregnancyState.collectAsStateWithLifecycle()
 
+    var hasActivityPermission by remember {
+        mutableStateOf(
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.ACTIVITY_RECOGNITION
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+        )
+    }
+
+    val sensorAvailability = remember(context) {
+        val sm = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
+        when {
+            sm?.getDefaultSensor(android.hardware.Sensor.TYPE_STEP_COUNTER) != null ||
+                sm?.getDefaultSensor(android.hardware.Sensor.TYPE_STEP_DETECTOR) != null -> "step"
+            sm?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) != null -> "accel"
+            else -> "none"
+        }
+    }
+
+    val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasActivityPermission = granted
+        if (granted) {
+            try {
+                val intent = android.content.Intent(context, com.example.service.StepCounterService::class.java).apply {
+                    action = com.example.service.StepCounterService.ACTION_REINIT_SENSORS
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
     val companionName = settingsState?.companionName ?: "جوري"
     val targetSteps = settingsState?.dailyStepTarget ?: 6000
     val currentSteps = todayStepsState?.steps ?: 0
     val progress = if (targetSteps > 0) (currentSteps.toFloat() / targetSteps.toFloat()).coerceIn(0f, 1f) else 0f
+    var showEditGoalDialog by remember { mutableStateOf(false) }
 
     // Calculate calories & distance
     val distanceKm = remember(currentSteps) {
@@ -73,6 +118,29 @@ fun StepPedometerDashboard(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Active Sensor Header Badge
+        val (statusColor, statusText, statusBadge) = when {
+            !hasActivityPermission -> Triple(
+                SoftTheme.SoftPink,
+                "إذن تتبع النشاط غير مفعّل",
+                "تفعيل الآن"
+            )
+            sensorAvailability == "step" -> Triple(
+                SoftTheme.MintTeal,
+                "جهاز تتبع الخطوات الفعلي نشط ومتصل",
+                "تتبع فوري تلقائي"
+            )
+            sensorAvailability == "accel" -> Triple(
+                SoftTheme.MintTeal,
+                "تتبع الخطوات نشط (مستشعر الحركة)",
+                "تتبع تلقائي"
+            )
+            else -> Triple(
+                SoftTheme.SoftGray,
+                "مستشعر الخطوات غير متاح بهذا الجهاز",
+                "تسجيل يدوي"
+            )
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -83,26 +151,44 @@ fun StepPedometerDashboard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
             ) {
                 Box(
                     modifier = Modifier
                         .size(10.dp)
-                        .background(SoftTheme.MintTeal.copy(alpha = alphaAnim), CircleShape)
-                        .border(1.5.dp, SoftTheme.MintTeal, CircleShape)
+                        .background(
+                            if (hasActivityPermission && sensorAvailability != "none") statusColor.copy(alpha = alphaAnim) else statusColor,
+                            CircleShape
+                        )
+                        .border(1.5.dp, statusColor, CircleShape)
                 )
                 Text(
-                    text = "جهاز تتبع الخطوات الفعلي نشط ومتصل",
-                    color = SoftTheme.MintTeal,
+                    text = statusText,
+                    color = statusColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
-            Text(
-                text = "تتبع فوري تلقائي",
-                color = SoftTheme.SoftGray,
-                fontSize = 10.sp
-            )
+            if (!hasActivityPermission && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                TextButton(
+                    onClick = { permissionLauncher.launch(android.Manifest.permission.ACTIVITY_RECOGNITION) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = statusBadge,
+                        color = SoftTheme.SoftPink,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                Text(
+                    text = statusBadge,
+                    color = SoftTheme.SoftGray,
+                    fontSize = 10.sp
+                )
+            }
         }
 
         // Modern Neon Circular Steps Ring
@@ -116,12 +202,31 @@ fun StepPedometerDashboard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text(
-                    text = "هدف الخطوات اليومي 🎯",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = SoftTheme.TextWhite
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "هدف الخطوات اليومي 🎯",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = SoftTheme.TextWhite
+                    )
+                    TextButton(
+                        onClick = { showEditGoalDialog = true },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("edit_step_goal_btn")
+                    ) {
+                        Text(
+                            text = "تعديل الهدف ✏️",
+                            color = SoftTheme.MintTeal,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
 
                 Box(
                     modifier = Modifier.size(180.dp),
@@ -177,6 +282,42 @@ fun StepPedometerDashboard(
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )
+                }
+
+                val nearGoalThreshold = (targetSteps * 0.8f).toInt()
+                if (currentSteps >= targetSteps) {
+                    Surface(
+                        color = SoftTheme.MintTeal.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, SoftTheme.MintTeal.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "أحسنتِ! حققتِ هدف اليوم بالكامل 🎉✨",
+                            color = SoftTheme.MintTeal,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                } else if (currentSteps in nearGoalThreshold until targetSteps) {
+                    val remaining = targetSteps - currentSteps
+                    Surface(
+                        color = SoftTheme.SoftPink.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, SoftTheme.SoftPink.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "أوشكتِ على الوصول! متبقي $remaining خطوة فقط 🔥",
+                            color = SoftTheme.SoftPink,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
                 }
             }
         }
@@ -459,11 +600,106 @@ fun StepPedometerDashboard(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF7B7B)),
                     border = BorderStroke(1.dp, Color(0xFFFF7B7B).copy(alpha = 0.5f)),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     Text("إعادة تصفير خطوات اليوم لتبدأ من الصفر 🔄", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
+    }
+
+    if (showEditGoalDialog) {
+        var goalInput by remember { mutableStateOf(targetSteps.toString()) }
+        val parsedGoal = goalInput.trim().toIntOrNull()
+        val isGoalValid = parsedGoal != null && parsedGoal in 1000..30000
+        val goalPresets = listOf(4000, 6000, 8000, 10000)
+
+        AlertDialog(
+            onDismissRequest = { showEditGoalDialog = false },
+            containerColor = SoftTheme.CardSlate,
+            title = {
+                Text(
+                    text = "تعديل هدف الخطوات اليومي 🎯",
+                    color = SoftTheme.TextWhite,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "اختاري هدفاً مناسباً لنشاطكِ اليومي:",
+                        color = SoftTheme.SoftGray,
+                        fontSize = 12.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        goalPresets.forEach { preset ->
+                            val selected = parsedGoal == preset
+                            FilterChip(
+                                selected = selected,
+                                onClick = { goalInput = preset.toString() },
+                                label = { Text("$preset", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = SoftTheme.MintTeal.copy(alpha = 0.25f),
+                                    selectedLabelColor = SoftTheme.MintTeal,
+                                    labelColor = SoftTheme.TextWhite
+                                )
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = goalInput,
+                        onValueChange = { input ->
+                            goalInput = input.filter { it.isDigit() }.take(5)
+                        },
+                        label = { Text("الهدف المخصص (1000 - 30000)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = goalInput.isNotEmpty() && !isGoalValid,
+                        supportingText = if (goalInput.isNotEmpty() && !isGoalValid) {
+                            { Text("أدخلي رقماً بين 1000 و 30000 خطوة", color = SoftTheme.RedDanger) }
+                        } else null,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = SoftTheme.MintTeal,
+                            unfocusedBorderColor = SoftTheme.SoftGray,
+                            focusedTextColor = SoftTheme.TextWhite,
+                            unfocusedTextColor = SoftTheme.TextWhite
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = isGoalValid,
+                    onClick = {
+                        if (parsedGoal != null && parsedGoal in 1000..30000) {
+                            viewModel.updateDailyStepTarget(parsedGoal)
+                            showEditGoalDialog = false
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.MintTeal)
+                ) {
+                    Text("حفظ الهدف", fontWeight = FontWeight.Bold, color = SoftTheme.DeepSlate)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showEditGoalDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("إلغاء", color = SoftTheme.SoftGray)
+                }
+            }
+        )
     }
 }

@@ -23,7 +23,8 @@ class MedicationMonitorWorker(
         val dao = db.womanCompanionDao()
         val medications = dao.getActiveMedicationsFlow().firstOrNull() ?: emptyList()
 
-        val prefs = context.getSharedPreferences(ReminderScheduler.PREFS_NAME, Context.MODE_PRIVATE)
+        val prefsRepo = com.example.data.AppPreferencesRepository.getInstance(context)
+        val snap = prefsRepo.snapshot()
         val now = System.currentTimeMillis()
         val sevenDaysMillis = 7 * 24 * 3600 * 1000L
         val threeDaysCooldownMillis = 3 * 24 * 3600 * 1000L
@@ -31,8 +32,8 @@ class MedicationMonitorWorker(
         medications.forEach { med ->
             // Check low quantity with cooldown deduplication
             if (med.remainingQuantity in 1..3) {
-                val lastNotifTs = prefs.getLong("last_low_stock_notif_${med.id}", 0L)
-                val lastQty = prefs.getInt("last_low_stock_qty_${med.id}", Int.MAX_VALUE)
+                val lastNotifTs = snap.medStockNotifTimestamps[med.id] ?: 0L
+                val lastQty = snap.medStockNotifQuantities[med.id] ?: Int.MAX_VALUE
                 if ((now - lastNotifTs) >= threeDaysCooldownMillis || med.remainingQuantity < lastQty) {
                     val triggerAt = ReminderScheduler.nextNonQuietTriggerOrImmediate(context, 1000L)
                     ReminderScheduler.scheduleReminder(
@@ -47,17 +48,14 @@ class MedicationMonitorWorker(
                         targetTab = 4,
                         targetSubScreen = "home_pharmacy"
                     )
-                    prefs.edit()
-                        .putLong("last_low_stock_notif_${med.id}", now)
-                        .putInt("last_low_stock_qty_${med.id}", med.remainingQuantity)
-                        .apply()
+                    prefsRepo.recordLowStockNotifSent(med.id, now, med.remainingQuantity)
                 }
             }
 
             // Check expiry date with cooldown deduplication
             val expiry = med.expiryDate
             if (expiry != null && (expiry - now) in 0..sevenDaysMillis) {
-                val lastExpiryTs = prefs.getLong("last_expiry_notif_${med.id}", 0L)
+                val lastExpiryTs = snap.medExpiryNotifTimestamps[med.id] ?: 0L
                 if ((now - lastExpiryTs) >= threeDaysCooldownMillis) {
                     val triggerAt = ReminderScheduler.nextNonQuietTriggerOrImmediate(context, 2000L)
                     ReminderScheduler.scheduleReminder(
@@ -72,9 +70,7 @@ class MedicationMonitorWorker(
                         targetTab = 4,
                         targetSubScreen = "home_pharmacy"
                     )
-                    prefs.edit()
-                        .putLong("last_expiry_notif_${med.id}", now)
-                        .apply()
+                    prefsRepo.recordExpiryNotifSent(med.id, now)
                 }
             }
         }

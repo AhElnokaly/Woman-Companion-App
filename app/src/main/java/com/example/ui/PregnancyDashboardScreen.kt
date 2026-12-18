@@ -211,13 +211,12 @@ fun PregnancyDashboardScreen(
     }
 
     val context = LocalContext.current
-    var layoutRefreshKey by remember { mutableStateOf(0) }
-    val dashPrefs = remember(layoutRefreshKey) { context.getSharedPreferences("dashboard_layout_prefs", Context.MODE_PRIVATE) }
-    val showSecBabyInfo = remember(dashPrefs, layoutRefreshKey) { dashPrefs.getBoolean("sec_baby_info", true) }
-    val showSecQuickActions = remember(dashPrefs, layoutRefreshKey) { dashPrefs.getBoolean("sec_quick_actions", true) }
-    val showSecMeds = remember(dashPrefs, layoutRefreshKey) { dashPrefs.getBoolean("sec_meds", true) }
-    val showSecVitals = remember(dashPrefs, layoutRefreshKey) { dashPrefs.getBoolean("sec_vitals", true) }
-    val showSecExplore = remember(dashPrefs, layoutRefreshKey) { dashPrefs.getBoolean("sec_explore", true) }
+    val dashLayout by viewModel.dashboardLayoutState.collectAsStateWithLifecycle()
+    val showSecBabyInfo = dashLayout.showBabyInfo
+    val showSecQuickActions = dashLayout.showQuickActions
+    val showSecMeds = dashLayout.showMeds
+    val showSecVitals = dashLayout.showVitals
+    val showSecExplore = dashLayout.showExplore
 
     val todayWaterMl = remember(allWaterLogs, todayStartMillis) {
         allWaterLogs.filter { it.date >= todayStartMillis }.sumOf { it.amountMl }
@@ -489,23 +488,19 @@ fun PregnancyDashboardScreen(
                 val currentWeeks = progression?.weeks ?: 0
                 val pregId = pregState?.id ?: 0
                 val milestones = listOf(37, 28, 24, 20, 12)
-                val context = LocalContext.current
-                val prefs = remember { context.getSharedPreferences("milestone_prefs", android.content.Context.MODE_PRIVATE) }
+                val dismissedMilestones by viewModel.dismissedMilestonesState.collectAsStateWithLifecycle()
 
-                var activeMilestone by remember(currentWeeks, pregId) {
-                    mutableStateOf(
-                        milestones.firstOrNull { mWeek ->
-                            currentWeeks >= mWeek && !prefs.getBoolean("milestone_dismissed_${pregId}_$mWeek", false)
-                        }
-                    )
+                val activeMilestone = remember(currentWeeks, pregId, dismissedMilestones) {
+                    milestones.firstOrNull { mWeek ->
+                        currentWeeks >= mWeek && "${pregId}_$mWeek" !in dismissedMilestones
+                    }
                 }
 
                 activeMilestone?.let { mWeek ->
                     MilestoneCelebrationCard(
                         weeks = mWeek,
                         onDismiss = {
-                            prefs.edit().putBoolean("milestone_dismissed_${pregId}_$mWeek", true).apply()
-                            activeMilestone = null
+                            viewModel.dismissMilestone(pregId, mWeek)
                         }
                     )
                 }
@@ -1111,10 +1106,9 @@ fun PregnancyDashboardScreen(
     // --- Dashboard Customization Dialog ---
     if (showCustomizationDialog) {
         DashboardCustomizationDialog(
-            onDismiss = { showCustomizationDialog = false },
-            onSettingsChanged = {
-                layoutRefreshKey++
-            }
+            layoutState = dashLayout,
+            onToggleSection = { key, visible -> viewModel.setDashboardSectionVisibility(key, visible) },
+            onDismiss = { showCustomizationDialog = false }
         )
     }
 

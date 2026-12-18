@@ -121,15 +121,21 @@ object JouriLearningEngine {
     private const val DAY_MS = 24L * 3600 * 1000L
 
     fun loadProfile(context: Context): JouriMemoryProfile {
-        val prefs = context.getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
-        return JouriMemoryProfile.fromJson(prefs.getString(PREF_KEY_MEMORY_PROFILE, null))
+        return AppPreferencesRepository.getInstance(context).snapshotBlocking().jouriMemory
+    }
+
+    suspend fun loadProfileAsync(context: Context): JouriMemoryProfile {
+        return AppPreferencesRepository.getInstance(context).snapshot().jouriMemory
+    }
+
+    suspend fun saveProfileAsync(context: Context, profile: JouriMemoryProfile) {
+        AppPreferencesRepository.getInstance(context).saveJouriMemory(profile)
     }
 
     fun saveProfile(context: Context, profile: JouriMemoryProfile) {
-        context.getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
-            .edit()
-            .putString(PREF_KEY_MEMORY_PROFILE, profile.toJson())
-            .apply()
+        kotlinx.coroutines.runBlocking {
+            saveProfileAsync(context, profile)
+        }
     }
 
     fun analyzeAndEvolve(

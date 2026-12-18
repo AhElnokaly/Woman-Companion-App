@@ -218,10 +218,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(settings) {
                 SoftTheme.isDark = isDarkTheme
                 settings?.let {
-                    getSharedPreferences(ReminderScheduler.PREFS_NAME, Context.MODE_PRIVATE)
-                        .edit()
-                        .putBoolean(ReminderScheduler.PREF_STEALTH_MODE, it.isStealthModeEnabled)
-                        .apply()
+                    viewModel.preferencesRepository.setStealthModeFallback(it.isStealthModeEnabled)
                 }
             }
 
@@ -233,16 +230,7 @@ class MainActivity : ComponentActivity() {
                 
                 val isExactAlarmDenied by isExactAlarmDeniedState
                 val mainContext = LocalContext.current
-                val hasCompletedOnboardingPref = remember(pregState) {
-                    mainContext.getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
-                        .getBoolean("onboarding_completed_v1", false)
-                }
-                var exactAlarmDismissedUntil by remember {
-                    mutableStateOf(
-                        mainContext.getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
-                            .getLong("exact_alarm_dismissed_until", 0L)
-                    )
-                }
+                val exactAlarmDismissedUntil by viewModel.exactAlarmDismissedUntilState.collectAsStateWithLifecycle()
                 var isExactAlarmPromptDismissed by remember { mutableStateOf(false) }
                 val isExactAlarmSuppressed = remember(exactAlarmDismissedUntil) {
                     System.currentTimeMillis() < exactAlarmDismissedUntil
@@ -336,16 +324,15 @@ class MainActivity : ComponentActivity() {
                 val hasUnreadNotifications = liveAlertCount > 0 && acknowledgedAlertCount != liveAlertCount
 
                 val pendingDeepLink by pendingDeepLinkState
-                val currentRootPhase = when {
+                val rootPhase = when {
                     isLocked -> "LOCK"
-                    !isInitialLoadComplete && !hasCompletedOnboardingPref -> "SPLASH"
-                    (pregState == null || pregState?.isOnboardingCompleted == false) && hasCompletedOnboardingPref -> "SKELETON"
+                    !isInitialLoadComplete -> "SKELETON"
                     pregState == null || pregState?.isOnboardingCompleted == false -> "ONBOARDING"
                     else -> "MAIN"
                 }
-                LaunchedEffect(pendingDeepLink, currentRootPhase, isBabyDataLoaded, showBabyTab) {
+                LaunchedEffect(pendingDeepLink, rootPhase, isBabyDataLoaded, showBabyTab) {
                     val target = pendingDeepLink
-                    if (target != null && currentRootPhase == "MAIN" && isBabyDataLoaded) {
+                    if (target != null && rootPhase == "MAIN" && isBabyDataLoaded) {
                         isViewingSettings = false
                         showNotificationsDialog = false
                         target.second?.let { viewModel.setActiveSubScreen(it) }
@@ -355,14 +342,6 @@ class MainActivity : ComponentActivity() {
                         pagerState.scrollToPage(clamped)
                         pendingDeepLinkState.value = null
                     }
-                }
-
-                val rootPhase = when {
-                    isLocked -> "LOCK"
-                    !isInitialLoadComplete && !hasCompletedOnboardingPref -> "SPLASH"
-                    (pregState == null || pregState?.isOnboardingCompleted == false) && hasCompletedOnboardingPref -> "SKELETON"
-                    pregState == null || pregState?.isOnboardingCompleted == false -> "ONBOARDING"
-                    else -> "MAIN"
                 }
 
                 Crossfade(
@@ -882,12 +861,7 @@ class MainActivity : ComponentActivity() {
                                                 TextButton(
                                                     onClick = {
                                                         isExactAlarmPromptDismissed = true
-                                                        val snoozeTime = System.currentTimeMillis() + (3L * 24 * 60 * 60 * 1000)
-                                                        mainContext.getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
-                                                            .edit()
-                                                            .putLong("exact_alarm_dismissed_until", snoozeTime)
-                                                            .apply()
-                                                        exactAlarmDismissedUntil = snoozeTime
+                                                        viewModel.snoozeExactAlarmBanner()
                                                     },
                                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                                                 ) {
@@ -896,12 +870,7 @@ class MainActivity : ComponentActivity() {
                                                 IconButton(
                                                     onClick = {
                                                         isExactAlarmPromptDismissed = true
-                                                        val snoozeTime = System.currentTimeMillis() + (3L * 24 * 60 * 60 * 1000)
-                                                        mainContext.getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
-                                                            .edit()
-                                                            .putLong("exact_alarm_dismissed_until", snoozeTime)
-                                                            .apply()
-                                                        exactAlarmDismissedUntil = snoozeTime
+                                                        viewModel.snoozeExactAlarmBanner()
                                                     },
                                                     modifier = Modifier.size(24.dp)
                                                 ) {

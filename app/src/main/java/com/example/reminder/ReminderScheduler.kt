@@ -169,23 +169,24 @@ object ReminderScheduler {
     }
 
     fun isQuietHoursActiveNow(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val enabled = prefs.getBoolean(PREF_QUIET_HOURS_ENABLED, true)
-        if (!enabled) return false
-        val startHour = prefs.getInt(PREF_QUIET_HOURS_START, 22)
-        val endHour = prefs.getInt(PREF_QUIET_HOURS_END, 7)
+        val snap = com.example.data.AppPreferencesRepository.getInstance(context).snapshotBlocking()
+        if (!snap.quietHoursEnabled) return false
         val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
-        return isWithinQuietHours(cal.get(Calendar.HOUR_OF_DAY), startHour, endHour)
+        return isWithinQuietHours(cal.get(Calendar.HOUR_OF_DAY), snap.quietHoursStartHour, snap.quietHoursEndHour)
+    }
+
+    suspend fun isQuietHoursActiveNowAsync(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val snap = com.example.data.AppPreferencesRepository.getInstance(context).snapshot()
+        if (!snap.quietHoursEnabled) return false
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        return isWithinQuietHours(cal.get(Calendar.HOUR_OF_DAY), snap.quietHoursStartHour, snap.quietHoursEndHour)
     }
 
     fun nextNonQuietTriggerOrImmediate(context: Context, delayMs: Long = 1000L): Long {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val snap = com.example.data.AppPreferencesRepository.getInstance(context).snapshotBlocking()
         val now = System.currentTimeMillis()
-        val enabled = prefs.getBoolean(PREF_QUIET_HOURS_ENABLED, true)
-        if (!enabled) return now + delayMs
-        val startHour = prefs.getInt(PREF_QUIET_HOURS_START, 22)
-        val endHour = prefs.getInt(PREF_QUIET_HOURS_END, 7)
-        return computeNextNonQuietTimeMillis(now, startHour, endHour)
+        if (!snap.quietHoursEnabled) return now + delayMs
+        return computeNextNonQuietTimeMillis(now, snap.quietHoursStartHour, snap.quietHoursEndHour)
     }
 
     fun resolveNotificationDisplayId(rawReminderId: Int, category: ReminderCategory): Int {
@@ -362,8 +363,7 @@ object ReminderScheduler {
             }
 
             ensureNotificationChannels(context, notificationManager)
-            val isStealth = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(PREF_STEALTH_MODE, false)
+            val isStealth = com.example.data.AppPreferencesRepository.getInstance(context).snapshotBlocking().stealthModeFallback
 
             val inboxStyle = NotificationCompat.InboxStyle()
             if (isStealth) {
@@ -604,8 +604,9 @@ object ReminderScheduler {
                     scheduleBabyVaccinationReminders(context, baby, allVax.filter { it.babyId == baby.id })
                 }
 
-                val waterEnabled = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .getBoolean("water_reminders_enabled", false)
+                val waterEnabled = com.example.data.AppPreferencesRepository.getInstance(context)
+                    .snapshot()
+                    .isWaterReminderEnabled
                 if (waterEnabled) {
                     scheduleDaytimeWaterReminders(context, true)
                 }
@@ -673,28 +674,28 @@ class ReminderReceiver : BroadcastReceiver() {
                     )
                 }
 
-                // Quiet hours check for non-critical categories
-                if (!category.isCritical && ReminderScheduler.isQuietHoursActiveNow(context)) {
-                    return
-                }
-
                 val pendingResult = goAsync()
                 val appContext = context.applicationContext
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
+                        // Quiet hours check for non-critical categories (read non-blocking from SSOT)
+                        if (!category.isCritical && ReminderScheduler.isQuietHoursActiveNowAsync(appContext)) {
+                            return@launch
+                        }
+
                         val db = AppDatabase.getDatabase(appContext)
                         val dao = db.womanCompanionDao()
                         val lockSettings = dao.getAppLockSettings()
-                        val prefs = appContext.getSharedPreferences(ReminderScheduler.PREFS_NAME, Context.MODE_PRIVATE)
+                        val prefsSnapshot = com.example.data.AppPreferencesRepository.getInstance(appContext).snapshot()
                         val isStealth = lockSettings?.isStealthModeEnabled
-                            ?: prefs.getBoolean(ReminderScheduler.PREF_STEALTH_MODE, false)
+                            ?: prefsSnapshot.stealthModeFallback
 
                         var finalBody = body
                         if (category == ReminderCategory.WATER) {
                             val todayStart = getStartOfDayMillis()
                             val todayWaterMl = dao.getWaterLogForDate(todayStart)?.amountMl ?: 0
                             val isPregnant = dao.getPregnancy()?.isPregnant == true
-                            val extraWater = prefs.getInt(ReminderScheduler.PREF_WEATHER_EXTRA_WATER, 0)
+                            val extraWater = prefsSnapshot.weatherExtraWaterMl
                             val targetMl = WomanCompanionCalculators.getWaterTarget(isPregnant, extraWater)
                             if (todayWaterMl >= targetMl) {
                                 ReminderScheduler.cancelWaterNotification(appContext)
@@ -717,8 +718,9 @@ class ReminderReceiver : BroadcastReceiver() {
                         )
                     } catch (e: Exception) {
                         Log.e("ReminderReceiver", "Error evaluating notification context", e)
-                        val isStealth = appContext.getSharedPreferences(ReminderScheduler.PREFS_NAME, Context.MODE_PRIVATE)
-                            .getBoolean(ReminderScheduler.PREF_STEALTH_MODE, false)
+                        val isStealth = com.example.data.AppPreferencesRepository.getInstance(appContext)
+                            .snapshotBlocking()
+                            .stealthModeFallback
                         showNotification(
                             context = appContext,
                             notificationManager = notificationManager,

@@ -1,6 +1,5 @@
 package com.example.ui.pregnancy
 
-import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -20,7 +19,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,11 +34,12 @@ fun DailyVitalsSummaryCard(
     currentSteps: Int,
     stepGoal: Int,
     upcomingAppt: Appointment?,
-    onNavigateToTab: (Int) -> Unit
+    onNavigateToTab: (Int) -> Unit,
+    isExpandedExternal: Boolean? = null,
+    onToggleExpanded: ((Boolean) -> Unit)? = null
 ) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("dashboard_card_expansions", Context.MODE_PRIVATE) }
-    var isExpanded by remember { mutableStateOf(prefs.getBoolean("vitals_expanded", true)) }
+    var localExpanded by remember { mutableStateOf(true) }
+    val isExpanded = isExpandedExternal ?: localExpanded
 
     val waterPct = if (waterGoal > 0) (consumedWater.toFloat() / waterGoal.toFloat()).coerceIn(0f, 1f) else 0f
     val stepsPct = if (stepGoal > 0) (currentSteps.toFloat() / stepGoal.toFloat()).coerceIn(0f, 1f) else 0f
@@ -63,8 +62,8 @@ fun DailyVitalsSummaryCard(
                     .fillMaxWidth()
                     .clickable {
                         val next = !isExpanded
-                        isExpanded = next
-                        prefs.edit().putBoolean("vitals_expanded", next).apply()
+                        localExpanded = next
+                        onToggleExpanded?.invoke(next)
                     },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -103,10 +102,10 @@ fun DailyVitalsSummaryCard(
                     IconButton(
                         onClick = {
                             val next = !isExpanded
-                            isExpanded = next
-                            prefs.edit().putBoolean("vitals_expanded", next).apply()
+                            localExpanded = next
+                            onToggleExpanded?.invoke(next)
                         },
-                        modifier = Modifier.size(32.dp).testTag("vitals_expand_toggle_btn")
+                        modifier = Modifier.testTag("vitals_expand_toggle_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,

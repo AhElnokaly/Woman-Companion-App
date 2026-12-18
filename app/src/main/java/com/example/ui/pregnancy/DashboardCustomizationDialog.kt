@@ -46,20 +46,10 @@ val DEFAULT_DASHBOARD_SECTIONS = listOf(
  */
 @Composable
 fun DashboardCustomizationDialog(
-    onDismiss: () -> Unit,
-    onSettingsChanged: () -> Unit
+    layoutState: com.example.data.DashboardLayoutPreferences,
+    onToggleSection: (String, Boolean) -> Unit,
+    onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("dashboard_layout_prefs", Context.MODE_PRIVATE) }
-
-    // State map for each section visibility
-    val sectionStates = remember {
-        mutableStateMapOf<String, Boolean>().apply {
-            DEFAULT_DASHBOARD_SECTIONS.forEach { sec ->
-                put(sec.key, prefs.getBoolean(sec.key, true))
-            }
-        }
-    }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -113,14 +103,11 @@ fun DashboardCustomizationDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(DEFAULT_DASHBOARD_SECTIONS) { sec ->
-                        val isChecked = sectionStates[sec.key] ?: true
+                        val isChecked = layoutState.isVisible(sec.key)
                         Surface(
                             onClick = {
                                 if (!sec.isMandatory) {
-                                    val newVal = !isChecked
-                                    sectionStates[sec.key] = newVal
-                                    prefs.edit().putBoolean(sec.key, newVal).apply()
-                                    onSettingsChanged()
+                                    onToggleSection(sec.key, !isChecked)
                                 }
                             },
                             shape = RoundedCornerShape(14.dp),
@@ -161,9 +148,7 @@ fun DashboardCustomizationDialog(
                                     checked = isChecked,
                                     enabled = !sec.isMandatory,
                                     onCheckedChange = { newVal ->
-                                        sectionStates[sec.key] = newVal
-                                        prefs.edit().putBoolean(sec.key, newVal).apply()
-                                        onSettingsChanged()
+                                        onToggleSection(sec.key, newVal)
                                     },
                                     colors = SwitchDefaults.colors(
                                         checkedThumbColor = SoftTheme.DeepSlate,

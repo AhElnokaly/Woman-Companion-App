@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -34,48 +35,46 @@ class WomanCompanionViewModel(
         Log.e("WomanCompanionVM", "Unhandled exception in coroutine", throwable)
     }
 
-    // Consolidated single SharedPreferences bucket for app-level flags
-    internal val sharedPrefs = application.getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
+    // Single Source of Truth for app, UI, reminder, and Jouri preferences
+    val preferencesRepository: AppPreferencesRepository = AppPreferencesRepository.getInstance(application)
+    private val initialPrefsSnapshot: AppPreferencesSnapshot = preferencesRepository.snapshotBlocking()
 
-    private val _isUpdatesBannerDismissed = MutableStateFlow(
-        sharedPrefs.getBoolean("new_updates_banner_dismissed_v2", false)
-    )
-    val isUpdatesBannerDismissed: StateFlow<Boolean> = _isUpdatesBannerDismissed.asStateFlow()
+    val preferencesState: StateFlow<AppPreferencesSnapshot> = preferencesRepository.preferencesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, initialPrefsSnapshot)
+
+    private fun <T> prefSlice(
+        initial: T,
+        mapper: (AppPreferencesSnapshot) -> T
+    ): StateFlow<T> = preferencesState
+        .map(mapper)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, initial)
+
+    val isUpdatesBannerDismissed: StateFlow<Boolean> =
+        prefSlice(initialPrefsSnapshot.isUpdatesBannerDismissed) { it.isUpdatesBannerDismissed }
 
     fun dismissUpdatesBanner() {
-        _isUpdatesBannerDismissed.value = true
-        sharedPrefs.edit().putBoolean("new_updates_banner_dismissed_v2", true).apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setUpdatesBannerDismissed(true)
+        }
     }
 
-    private val _favoriteFoods = MutableStateFlow<Set<String>>(
-        sharedPrefs.getStringSet("favorites", emptySet()) ?: emptySet()
-    )
-    val favoriteFoods: StateFlow<Set<String>> = _favoriteFoods.asStateFlow()
+    val favoriteFoods: StateFlow<Set<String>> =
+        prefSlice(initialPrefsSnapshot.favoriteFoods) { it.favoriteFoods }
 
-    private val _foodLogCounts = MutableStateFlow<Map<String, Int>>(
-        sharedPrefs.all.filterKeys { it.startsWith("count_") }
-            .map { (key, value) -> key.substringAfter("count_") to (value as? Int ?: 0) }
-            .toMap()
-    )
-    val foodLogCounts: StateFlow<Map<String, Int>> = _foodLogCounts.asStateFlow()
+    val foodLogCounts: StateFlow<Map<String, Int>> =
+        prefSlice(initialPrefsSnapshot.foodLogCounts) { it.foodLogCounts }
 
     fun toggleFavoriteFood(foodName: String) {
-        val current = _favoriteFoods.value.toMutableSet()
-        if (current.contains(foodName)) {
-            current.remove(foodName)
-        } else {
-            current.add(foodName)
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.toggleFavoriteFood(foodName)
         }
-        _favoriteFoods.value = current
-        sharedPrefs.edit().putStringSet("favorites", current).apply()
     }
 
     fun incrementFoodLogCount(foodName: String) {
-        val current = _foodLogCounts.value.toMutableMap()
-        val count = (current[foodName] ?: 0) + 1
-        current[foodName] = count
-        _foodLogCounts.value = current
-        sharedPrefs.edit().putInt("count_$foodName", count).apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.incrementFoodLogCount(foodName)
+        }
     }
 
     fun getLogCountLastTwoWeeks(foodName: String): Int {
@@ -84,43 +83,17 @@ class WomanCompanionViewModel(
         return logs.count { (it.description.contains(foodName) || foodName.contains(it.description)) && it.date >= twoWeeksAgo }
     }
 
-    private val _completedWorkoutsCount = MutableStateFlow(sharedPrefs.getInt("completed_workouts", 0))
-    val completedWorkoutsCount: StateFlow<Int> = _completedWorkoutsCount.asStateFlow()
+    val completedWorkoutsCount: StateFlow<Int> =
+        prefSlice(initialPrefsSnapshot.completedWorkoutsCount) { it.completedWorkoutsCount }
 
-    private val _workoutStreak = MutableStateFlow(sharedPrefs.getInt("workout_streak", 0))
-    val workoutStreak: StateFlow<Int> = _workoutStreak.asStateFlow()
+    val workoutStreak: StateFlow<Int> =
+        prefSlice(initialPrefsSnapshot.workoutStreak) { it.workoutStreak }
 
     fun logCompletedWorkout() {
-        val count = _completedWorkoutsCount.value + 1
-        _completedWorkoutsCount.value = count
-        sharedPrefs.edit().putInt("completed_workouts", count).apply()
-
-        val lastDate = sharedPrefs.getLong("last_workout_date", 0L)
         val today = getStartOfDay()
-        val oneDayMs = 24 * 60 * 60 * 1000L
-
-        var streak = _workoutStreak.value
-        if (lastDate != 0L) {
-            val diff = today - lastDate
-            if (diff == 0L) {
-                // Already did a workout today, streak remains same
-            } else if (diff <= 2 * oneDayMs) {
-                // Consecutive day (diff == 1 day) or forgiving grace day (diff == 2 days): streak continues gently
-                streak += 1
-            } else {
-                // 2 or more consecutive missed days: gentle fresh start 🌱
-                streak = 1
-            }
-        } else {
-            // First workout
-            streak = 1
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.logCompletedWorkout(today)
         }
-
-        _workoutStreak.value = streak
-        sharedPrefs.edit()
-            .putInt("workout_streak", streak)
-            .putLong("last_workout_date", today)
-            .apply()
     }
 
     val apiKeyRepository = ApiKeyRepository(application)
@@ -185,9 +158,9 @@ class WomanCompanionViewModel(
         }
     }
 
-    // --- Jouri Evolving Background Memory & Chat History ---
-    private val _jouriMemoryState = MutableStateFlow(JouriLearningEngine.loadProfile(application))
-    val jouriMemoryState: StateFlow<JouriMemoryProfile> = _jouriMemoryState.asStateFlow()
+    // --- Jouri Evolving Background Memory & Chat History (reactive SSOT) ---
+    val jouriMemoryState: StateFlow<JouriMemoryProfile> =
+        prefSlice(initialPrefsSnapshot.jouriMemory) { it.jouriMemory }
 
     private val _isJouriEvolvingState = MutableStateFlow(false)
     val isJouriEvolvingState: StateFlow<Boolean> = _isJouriEvolvingState.asStateFlow()
@@ -197,60 +170,99 @@ class WomanCompanionViewModel(
         _isJouriEvolvingState.value = true
         viewModelScope.launch(Dispatchers.IO + coroutineExceptionHandler) {
             try {
-                val evolved = com.example.worker.JouriLearningWorker.runEvolutionPass(getApplication())
-                _jouriMemoryState.value = evolved
+                com.example.worker.JouriLearningWorker.runEvolutionPass(getApplication())
             } finally {
                 _isJouriEvolvingState.value = false
             }
         }
     }
 
-    private fun loadChatHistoryFromPrefs(): List<Pair<String, Boolean>> {
-        val raw = sharedPrefs.getString("jouri_chat_history_v1", null) ?: return emptyList()
-        return try {
-            val arr = org.json.JSONArray(raw)
-            val list = mutableListOf<Pair<String, Boolean>>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                val text = obj.optString("text", "")
-                val isUser = obj.optBoolean("isUser", false)
-                if (text.isNotBlank()) list.add(text to isUser)
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    private val _jouriChatHistoryState = MutableStateFlow(loadChatHistoryFromPrefs())
-    val jouriChatHistoryState: StateFlow<List<Pair<String, Boolean>>> = _jouriChatHistoryState.asStateFlow()
+    val jouriChatHistoryState: StateFlow<List<Pair<String, Boolean>>> =
+        prefSlice(initialPrefsSnapshot.jouriChatHistory) { it.jouriChatHistory }
 
     fun saveJouriChatHistory(messages: List<Pair<String, Boolean>>) {
-        val recent = messages.takeLast(40)
-        _jouriChatHistoryState.value = recent
-        val arr = org.json.JSONArray()
-        recent.forEach { (text, isUser) ->
-            arr.put(org.json.JSONObject().apply {
-                put("text", text)
-                put("isUser", isUser)
-            })
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.saveJouriChatHistory(messages)
         }
-        sharedPrefs.edit().putString("jouri_chat_history_v1", arr.toString()).apply()
     }
 
     fun clearJouriChatHistory() {
-        _jouriChatHistoryState.value = emptyList()
-        sharedPrefs.edit().remove("jouri_chat_history_v1").apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.clearJouriChatHistory()
+        }
     }
 
-    private val _jouriTtsAutoReadState = MutableStateFlow(
-        sharedPrefs.getBoolean("jouri_tts_autoread_v1", false)
-    )
-    val jouriTtsAutoReadState: StateFlow<Boolean> = _jouriTtsAutoReadState.asStateFlow()
+    val jouriTtsAutoReadState: StateFlow<Boolean> =
+        prefSlice(initialPrefsSnapshot.jouriTtsAutoRead) { it.jouriTtsAutoRead }
 
     fun setJouriTtsAutoRead(enabled: Boolean) {
-        _jouriTtsAutoReadState.value = enabled
-        sharedPrefs.edit().putBoolean("jouri_tts_autoread_v1", enabled).apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setJouriTtsAutoRead(enabled)
+        }
+    }
+
+    // --- Dashboard Layout, Card Expansions, Milestones, Hospital Bag & Alarm Snooze (SSOT) ---
+    val dashboardLayoutState: StateFlow<DashboardLayoutPreferences> =
+        prefSlice(initialPrefsSnapshot.dashboardLayout) { it.dashboardLayout }
+
+    fun setDashboardSectionVisibility(sectionKey: String, visible: Boolean) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setDashboardSectionVisibility(sectionKey, visible)
+        }
+    }
+
+    val vitalsCardExpandedState: StateFlow<Boolean> =
+        prefSlice(initialPrefsSnapshot.vitalsCardExpanded) { it.vitalsCardExpanded }
+
+    fun setVitalsCardExpanded(expanded: Boolean) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setVitalsCardExpanded(expanded)
+        }
+    }
+
+    val dismissedMilestonesState: StateFlow<Set<String>> =
+        prefSlice(initialPrefsSnapshot.dismissedMilestones) { it.dismissedMilestones }
+
+    fun dismissMilestone(pregnancyId: Int, week: Int) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.dismissMilestone(pregnancyId, week)
+        }
+    }
+
+    val hospitalBagCheckedIdsState: StateFlow<Set<String>> =
+        prefSlice(initialPrefsSnapshot.hospitalBagCheckedIds) { it.hospitalBagCheckedIds }
+
+    val hospitalBagCustomItemsState: StateFlow<List<CustomHospitalBagEntry>> =
+        prefSlice(initialPrefsSnapshot.hospitalBagCustomItems) { it.hospitalBagCustomItems }
+
+    fun setHospitalBagItemChecked(itemId: String, checked: Boolean) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setHospitalBagItemChecked(itemId, checked)
+        }
+    }
+
+    fun addCustomHospitalBagItem(id: String, title: String, category: String, tip: String?) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.addCustomHospitalBagItem(
+                CustomHospitalBagEntry(id = id, title = title, category = category, tip = tip)
+            )
+        }
+    }
+
+    fun removeCustomHospitalBagItem(itemId: String) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.removeCustomHospitalBagItem(itemId)
+        }
+    }
+
+    val exactAlarmDismissedUntilState: StateFlow<Long> =
+        prefSlice(initialPrefsSnapshot.exactAlarmDismissedUntil) { it.exactAlarmDismissedUntil }
+
+    fun snoozeExactAlarmBanner(durationMillis: Long = 3L * 24 * 60 * 60 * 1000L) {
+        val until = System.currentTimeMillis() + durationMillis
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setExactAlarmDismissedUntil(until)
+        }
     }
 
     fun executeJouriActions(actions: List<JouriStructuredAction>): String? {
@@ -332,7 +344,7 @@ class WomanCompanionViewModel(
     }
 
     fun applyJouriNotificationRecommendation(): String {
-        val mem = _jouriMemoryState.value
+        val mem = jouriMemoryState.value
         val changes = mutableListOf<String>()
 
         if (mem.shouldBoostWaterReminders && !isWaterReminderEnabled.value) {
@@ -356,7 +368,7 @@ class WomanCompanionViewModel(
     }
 
     fun buildDoctorVisitQuestionsText(): String {
-        val mem = _jouriMemoryState.value
+        val mem = jouriMemoryState.value
         val nextAppt = appointmentsState.value
             .filter { !it.completed && it.dateTime > System.currentTimeMillis() }
             .minByOrNull { it.dateTime }
@@ -438,7 +450,7 @@ class WomanCompanionViewModel(
                 appendLine("- الطفل النشط: ${activeBaby.name}$vaxStr")
             }
             appendLine()
-            append(_jouriMemoryState.value.toPersonalizedPromptContext())
+            append(jouriMemoryState.value.toPersonalizedPromptContext())
         }.trim()
     }
 
@@ -487,12 +499,17 @@ class WomanCompanionViewModel(
     }
 
     // --- State Observables ---
-    private val _isInitialLoadComplete = MutableStateFlow(false)
-    val isInitialLoadComplete: StateFlow<Boolean> = _isInitialLoadComplete.asStateFlow()
+    private val _isPregnancyFlowLoaded = MutableStateFlow(false)
+    private val _isLegacyMigrationDone = MutableStateFlow(false)
+    val isInitialLoadComplete: StateFlow<Boolean> = combine(
+        _isPregnancyFlowLoaded,
+        _isLegacyMigrationDone
+    ) { loaded, migrated -> loaded && migrated }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val pregnancyState: StateFlow<PregnancyEntity?> = repository.pregnancyFlow
-        .onEach { _isInitialLoadComplete.value = true }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+        .onEach { _isPregnancyFlowLoaded.value = true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val allPregnanciesState: StateFlow<List<PregnancyEntity>> = repository.allPregnanciesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -611,114 +628,114 @@ class WomanCompanionViewModel(
     val allBabyDailyCareLogsState: StateFlow<List<BabyDailyCareLog>> = repository.allBabyDailyCareLogsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _breastfeedingTimerState = MutableStateFlow(
-        BreastfeedingTimerState(
-            isRunning = sharedPrefs.getBoolean("bf_timer_running", false),
-            side = sharedPrefs.getString("bf_timer_side", "يمين") ?: "يمين",
-            startTimeMillis = sharedPrefs.getLong("bf_timer_start", 0L)
-        )
-    )
-    val breastfeedingTimerState: StateFlow<BreastfeedingTimerState> = _breastfeedingTimerState.asStateFlow()
+    val breastfeedingTimerState: StateFlow<BreastfeedingTimerState> =
+        prefSlice(
+            BreastfeedingTimerState(
+                isRunning = initialPrefsSnapshot.bfTimerRunning,
+                side = initialPrefsSnapshot.bfTimerSide,
+                startTimeMillis = initialPrefsSnapshot.bfTimerStartMillis
+            )
+        ) {
+            BreastfeedingTimerState(
+                isRunning = it.bfTimerRunning,
+                side = it.bfTimerSide,
+                startTimeMillis = it.bfTimerStartMillis
+            )
+        }
 
     // --- مدة النفاس بالأيام (Configurable Nifas Duration Days State) ---
-    private val _nifasDurationDaysState = MutableStateFlow(sharedPrefs.getInt("nifas_duration_days", 40))
-    val nifasDurationDaysState: StateFlow<Int> = _nifasDurationDaysState.asStateFlow()
+    val nifasDurationDaysState: StateFlow<Int> =
+        prefSlice(initialPrefsSnapshot.nifasDurationDays) { it.nifasDurationDays }
 
     fun setNifasDurationDays(days: Int) {
-        val validDays = days.coerceIn(1, 120)
-        sharedPrefs.edit().putInt("nifas_duration_days", validDays).apply()
-        _nifasDurationDaysState.value = validDays
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setNifasDurationDays(days)
+        }
     }
 
     // --- إظهار ذكريات الحمل السابقة (Show Past Pregnancy Memories State) ---
-    private val _showPastPregnancyMemoriesState = MutableStateFlow(sharedPrefs.getBoolean("show_past_pregnancy_memories", true))
-    val showPastPregnancyMemoriesState: StateFlow<Boolean> = _showPastPregnancyMemoriesState.asStateFlow()
+    val showPastPregnancyMemoriesState: StateFlow<Boolean> =
+        prefSlice(initialPrefsSnapshot.showPastPregnancyMemories) { it.showPastPregnancyMemories }
 
     fun setShowPastPregnancyMemories(enabled: Boolean) {
-        _showPastPregnancyMemoriesState.value = enabled
-        sharedPrefs.edit().putBoolean("show_past_pregnancy_memories", enabled).apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setShowPastPregnancyMemories(enabled)
+        }
     }
 
     // --- حالة شارة التصدير والنسخ الاحتياطي وتأكيد الحفظ المحلي ---
-    private val _hasExportedBackupState = MutableStateFlow(sharedPrefs.getBoolean("badge_backup_exported", false))
-    val hasExportedBackupState: StateFlow<Boolean> = _hasExportedBackupState.asStateFlow()
+    val hasExportedBackupState: StateFlow<Boolean> =
+        prefSlice(initialPrefsSnapshot.hasExportedBackup) { it.hasExportedBackup }
 
     private val _lastLocalSaveTimestamp = MutableStateFlow(0L)
     val lastLocalSaveTimestamp: StateFlow<Long> = _lastLocalSaveTimestamp.asStateFlow()
 
-    private val _unsavedChangesSinceBackup = MutableStateFlow(sharedPrefs.getInt("unsaved_changes_since_backup", 0))
-    private val _backupReminderSnoozedUntil = MutableStateFlow(sharedPrefs.getLong("backup_reminder_snoozed_until", 0L))
-    private val _lastBackupTimestamp = MutableStateFlow(sharedPrefs.getLong("last_backup_timestamp", 0L))
-
-    val shouldShowBackupReminder: StateFlow<Boolean> = combine(
-        _unsavedChangesSinceBackup,
-        _backupReminderSnoozedUntil,
-        _lastBackupTimestamp
-    ) { unsavedCount, snoozedUntil, lastBackupTs ->
-        val now = System.currentTimeMillis()
-        val enoughIntervalSinceBackup = lastBackupTs == 0L || (now - lastBackupTs) >= 3L * 24 * 60 * 60 * 1000L
-        unsavedCount >= 12 && now >= snoozedUntil && enoughIntervalSinceBackup
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val shouldShowBackupReminder: StateFlow<Boolean> = preferencesState
+        .map { snap ->
+            val now = System.currentTimeMillis()
+            val enoughIntervalSinceBackup = snap.lastBackupTimestamp == 0L || (now - snap.lastBackupTimestamp) >= 3L * 24 * 60 * 60 * 1000L
+            snap.unsavedChangesSinceBackup >= 12 && now >= snap.backupReminderSnoozedUntil && enoughIntervalSinceBackup
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     internal fun notifyLocalDataSaved() {
-        val nextCount = _unsavedChangesSinceBackup.value + 1
-        _unsavedChangesSinceBackup.value = nextCount
         _lastLocalSaveTimestamp.value = System.currentTimeMillis()
-        sharedPrefs.edit().putInt("unsaved_changes_since_backup", nextCount).apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.incrementUnsavedChangesSinceBackup()
+        }
         com.example.worker.JouriLearningWorker.enqueueOnNewData(getApplication())
     }
 
     fun snoozeBackupReminder() {
         val snoozeUntil = System.currentTimeMillis() + 7L * 24 * 60 * 60 * 1000L
-        _backupReminderSnoozedUntil.value = snoozeUntil
-        sharedPrefs.edit().putLong("backup_reminder_snoozed_until", snoozeUntil).apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.snoozeBackupReminder(snoozeUntil)
+        }
     }
 
     fun markBackupExported() {
         val now = System.currentTimeMillis()
-        _hasExportedBackupState.value = true
-        _unsavedChangesSinceBackup.value = 0
-        _lastBackupTimestamp.value = now
-        sharedPrefs.edit()
-            .putBoolean("badge_backup_exported", true)
-            .putInt("unsaved_changes_since_backup", 0)
-            .putLong("last_backup_timestamp", now)
-            .apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.markBackupExported(now)
+        }
     }
 
     // --- حالة شارة تقرير الطبيبة (Doctor Report Achievement State) ---
-    private val _hasGeneratedDoctorReportState = MutableStateFlow(sharedPrefs.getBoolean("badge_doctor_report_generated", false))
-    val hasGeneratedDoctorReportState: StateFlow<Boolean> = _hasGeneratedDoctorReportState.asStateFlow()
+    val hasGeneratedDoctorReportState: StateFlow<Boolean> =
+        prefSlice(initialPrefsSnapshot.hasGeneratedDoctorReport) { it.hasGeneratedDoctorReport }
 
     fun markDoctorReportGenerated() {
-        _hasGeneratedDoctorReportState.value = true
-        sharedPrefs.edit().putBoolean("badge_doctor_report_generated", true).apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.markDoctorReportGenerated()
+        }
     }
 
     // --- Active Tab & SubScreen State (remembered across app pauses/reopens) ---
-    private val _selectedBabyInnerTab = MutableStateFlow(sharedPrefs.getInt("last_baby_inner_tab", 0).coerceIn(0, 3))
-    val selectedBabyInnerTab: StateFlow<Int> = _selectedBabyInnerTab.asStateFlow()
+    val selectedBabyInnerTab: StateFlow<Int> =
+        prefSlice(initialPrefsSnapshot.selectedBabyInnerTab) { it.selectedBabyInnerTab }
 
     fun setBabyInnerTab(tabIndex: Int) {
-        val clamped = tabIndex.coerceIn(0, 3)
-        _selectedBabyInnerTab.value = clamped
-        sharedPrefs.edit().putInt("last_baby_inner_tab", clamped).apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setBabyInnerTab(tabIndex)
+        }
     }
 
-    fun getSavedMainTab(): Int = sharedPrefs.getInt("last_main_tab", 0).coerceAtLeast(0)
+    fun getSavedMainTab(): Int = preferencesState.value.savedMainTab.coerceAtLeast(0)
 
     fun saveMainTab(page: Int) {
-        sharedPrefs.edit().putInt("last_main_tab", page.coerceAtLeast(0)).apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setSavedMainTab(page)
+        }
     }
 
-    private val _activeSubScreen = MutableStateFlow<String?>(sharedPrefs.getString("last_tools_subscreen", null))
-    val activeSubScreen: StateFlow<String?> = _activeSubScreen.asStateFlow()
+    val activeSubScreen: StateFlow<String?> =
+        prefSlice(initialPrefsSnapshot.activeSubScreen) { it.activeSubScreen }
 
     fun setActiveSubScreen(screen: String?) {
-        _activeSubScreen.value = screen
-        sharedPrefs.edit().apply {
-            if (screen == null) remove("last_tools_subscreen") else putString("last_tools_subscreen", screen)
-        }.apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setActiveSubScreen(screen)
+        }
     }
 
     private val _dayRefreshTrigger = MutableStateFlow(0L)
@@ -766,6 +783,10 @@ class WomanCompanionViewModel(
             repository.getNutritionLogsForDayFlow(start, end)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val waterAddHistory = ArrayDeque<Int>()
+    private val _lastWaterAddedMl = MutableStateFlow<Int?>(null)
+    val lastWaterAddedMlState: StateFlow<Int?> = _lastWaterAddedMl.asStateFlow()
 
     // --- Dynamic UI State ---
     private val _isLocked = MutableStateFlow(false)
@@ -835,11 +856,10 @@ class WomanCompanionViewModel(
                 if (url.isNullOrBlank() || url.contains("your_username/your_repo")) return@launch
                 val text = GitHubSyncRepository.syncJouriMatrixFromServer(url) ?: return@launch
                 val currentHash = text.hashCode().toString()
-                val prefs = getApplication<Application>().getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
-                val savedHash = prefs.getString("last_synced_hash", null)
+                val savedHash = preferencesRepository.snapshot().lastSyncedHash
                 if (savedHash == null) {
                     // Baseline
-                    prefs.edit().putString("last_synced_hash", currentHash).apply()
+                    preferencesRepository.setLastSyncedHash(currentHash)
                     _isGitHubUpdateAvailable.value = false
                 } else if (savedHash != currentHash) {
                     _isGitHubUpdateAvailable.value = true
@@ -853,49 +873,44 @@ class WomanCompanionViewModel(
     }
 
     init {
-        // التحقق من استعادة ملف التعريف عند تشغيل التطبيق في حال اكتمال شاشة التهيئة مسبقًا
+        // الترحيل لمرة واحدة فقط في حال وجود ملف قديم في SharedPreferences وقاعدة البيانات فارغة
         viewModelScope.launch(coroutineExceptionHandler) {
             try {
                 val existing = repository.getPregnancy()
-                if (existing == null && sharedPrefs.getBoolean("onboarding_completed_v1", false)) {
-                    val name = sharedPrefs.getString("backup_mother_name", "جميلة") ?: "جميلة"
-                    val nickname = sharedPrefs.getString("backup_nickname", name) ?: name
-                    val birthDate = if (sharedPrefs.contains("backup_birth_date")) sharedPrefs.getLong("backup_birth_date", 0L) else null
-                    val isPregnant = sharedPrefs.getBoolean("backup_is_pregnant", true)
-                    val lastPeriodDate = if (sharedPrefs.contains("backup_last_period_date")) sharedPrefs.getLong("backup_last_period_date", 0L) else null
-                    val lastPeriodEndDate = if (sharedPrefs.contains("backup_last_period_end_date")) sharedPrefs.getLong("backup_last_period_end_date", 0L) else null
-                    val hasHighBp = sharedPrefs.getBoolean("backup_has_high_bp", false)
-                    val hasLowBp = sharedPrefs.getBoolean("backup_has_low_bp", false)
-                    val hasDiabetes = sharedPrefs.getBoolean("backup_has_diabetes", false)
-                    val chronicOthers = sharedPrefs.getString("backup_chronic_others", "") ?: ""
-
-                    val computedAge = birthDate?.let { calculateAge(it) }
-                    val dueDate = if (isPregnant && lastPeriodDate != null) {
-                        lastPeriodDate + 280L * 24 * 60 * 60 * 1000
+                val legacyBackup = AppPreferencesRepository.consumeLegacyOnboardingBackupIfPresent(getApplication())
+                if (existing == null && legacyBackup != null) {
+                    val computedAge = legacyBackup.birthDate?.let { calculateAge(it) }
+                    val dueDate = if (legacyBackup.isPregnant && legacyBackup.lastPeriodDate != null) {
+                        legacyBackup.lastPeriodDate + 280L * 24 * 60 * 60 * 1000
                     } else null
 
                     repository.savePregnancy(
                         PregnancyEntity(
                             id = 1,
-                            motherName = name,
-                            nickname = nickname,
-                            birthDate = birthDate,
+                            motherName = legacyBackup.motherName,
+                            nickname = legacyBackup.nickname,
+                            birthDate = legacyBackup.birthDate,
                             age = computedAge,
-                            hasHighBp = hasHighBp,
-                            hasLowBp = hasLowBp,
-                            hasDiabetes = hasDiabetes,
-                            chronicOthers = chronicOthers,
-                            lastPeriodDate = lastPeriodDate,
-                            lastPeriodEndDate = lastPeriodEndDate,
-                            isPregnant = isPregnant,
-                            userPhase = if (isPregnant) "pregnancy" else "period",
+                            hasHighBp = legacyBackup.hasHighBp,
+                            hasLowBp = legacyBackup.hasLowBp,
+                            hasDiabetes = legacyBackup.hasDiabetes,
+                            chronicOthers = legacyBackup.chronicOthers,
+                            lastPeriodDate = legacyBackup.lastPeriodDate,
+                            lastPeriodEndDate = legacyBackup.lastPeriodEndDate,
+                            isPregnant = legacyBackup.isPregnant,
+                            userPhase = if (legacyBackup.isPregnant) "pregnancy" else "period",
                             isOnboardingCompleted = true,
                             dueDate = dueDate
                         )
                     )
+                    withTimeoutOrNull(1000L) {
+                        pregnancyState.first { it != null }
+                    }
                 }
             } catch (e: Exception) {
-                com.example.util.AppLogger.w("WomanCompanionViewModel", "Failed to restore profile in init", e)
+                com.example.util.AppLogger.w("WomanCompanionViewModel", "Failed to migrate legacy profile in init", e)
+            } finally {
+                _isLegacyMigrationDone.value = true
             }
         }
 
@@ -931,10 +946,15 @@ class WomanCompanionViewModel(
         }
 
         // Keep Cloud AI Consent synced continuously from EncryptedSharedPreferences
-        viewModelScope.launch {
-            apiKeyRepository.cloudAiConsentFlow.collect { consented ->
-                _cloudAiConsentState.value = consented
-            }
+        viewModelScope.launch(coroutineExceptionHandler) {
+            apiKeyRepository.cloudAiConsentFlow
+                .catch { e ->
+                    Log.w("WomanCompanionVM", "Unable to observe Cloud AI consent prefs", e)
+                    emit(false)
+                }
+                .collect { consented ->
+                    _cloudAiConsentState.value = consented
+                }
         }
 
         // Fetch weather on launch
@@ -950,13 +970,12 @@ class WomanCompanionViewModel(
         viewModelScope.launch(coroutineExceptionHandler) {
             val info = WeatherService.fetchWeather(lat, lon)
             _weatherState.value = info
-            sharedPrefs.edit()
-                .putInt(ReminderScheduler.PREF_WEATHER_EXTRA_WATER, info?.extraWaterMl ?: 0)
-                .apply()
+            preferencesRepository.setWeatherExtraWaterMl(info?.extraWaterMl ?: 0)
         }
     }
 
     fun addSteps(stepsToAdd: Int) {
+        if (stepsToAdd <= 0) return
         viewModelScope.launch(coroutineExceptionHandler) {
             val today = getStartOfDay()
             val existing = repository.getStepLogForDate(today)
@@ -966,6 +985,18 @@ class WomanCompanionViewModel(
                 repository.insertStepLog(existing.copy(steps = existing.steps + stepsToAdd, targetSteps = target))
             } else {
                 repository.insertStepLog(StepLog(date = today, steps = stepsToAdd, targetSteps = target))
+            }
+            if (com.example.service.StepCounterService.isRunning) {
+                try {
+                    val app = getApplication<Application>()
+                    val intent = Intent(app, com.example.service.StepCounterService::class.java).apply {
+                        action = com.example.service.StepCounterService.ACTION_ADD_MANUAL_STEPS
+                        putExtra(com.example.service.StepCounterService.EXTRA_MANUAL_STEPS, stepsToAdd)
+                    }
+                    app.startService(intent)
+                } catch (e: Exception) {
+                    Log.e("ViewModel", "Failed to send manual steps to StepCounterService", e)
+                }
             }
         }
     }
@@ -981,13 +1012,34 @@ class WomanCompanionViewModel(
             } else {
                 repository.insertStepLog(StepLog(date = today, steps = 0, targetSteps = target))
             }
-            try {
-                val intent = Intent(context, com.example.service.StepCounterService::class.java).apply {
-                    action = com.example.service.StepCounterService.ACTION_RESET_TODAY_STEPS
+            if (com.example.service.StepCounterService.isRunning) {
+                try {
+                    val intent = Intent(context, com.example.service.StepCounterService::class.java).apply {
+                        action = com.example.service.StepCounterService.ACTION_RESET_TODAY_STEPS
+                    }
+                    context.startService(intent)
+                } catch (e: Exception) {
+                    Log.e("ViewModel", "Failed to send reset action to StepCounterService", e)
                 }
-                context.startService(intent)
-            } catch (e: Exception) {
-                Log.e("ViewModel", "Failed to send reset action to StepCounterService", e)
+            }
+        }
+    }
+
+    fun updateDailyStepTarget(newTarget: Int) {
+        val clamped = newTarget.coerceIn(1000, 30000)
+        viewModelScope.launch(coroutineExceptionHandler) {
+            val current = repository.getAppLockSettings()
+            if (current != null) {
+                repository.saveAppLockSettings(current.copy(dailyStepTarget = clamped))
+            } else {
+                repository.saveAppLockSettings(
+                    AppLockSettings(dailyStepTarget = clamped)
+                )
+            }
+            val today = getStartOfDay()
+            val todayStepLog = repository.getStepLogForDate(today)
+            if (todayStepLog != null) {
+                repository.insertStepLog(todayStepLog.copy(targetSteps = clamped))
             }
         }
     }
@@ -1383,22 +1435,6 @@ class WomanCompanionViewModel(
         isPregnant: Boolean
     ) {
         viewModelScope.launch(coroutineExceptionHandler) {
-            // حفظ حالة اكتمال شاشة التهيئة في SharedPreferences لضمان تخطيها دائمًا عند إعادة فتح التطبيق
-            sharedPrefs.edit().apply {
-                putBoolean("onboarding_completed_v1", true)
-                putString("backup_mother_name", name)
-                putString("backup_nickname", nickname)
-                putBoolean("backup_is_pregnant", isPregnant)
-                if (birthDate != null) putLong("backup_birth_date", birthDate) else remove("backup_birth_date")
-                if (lastPeriodDate != null) putLong("backup_last_period_date", lastPeriodDate) else remove("backup_last_period_date")
-                if (lastPeriodEndDate != null) putLong("backup_last_period_end_date", lastPeriodEndDate) else remove("backup_last_period_end_date")
-                putBoolean("backup_has_high_bp", hasHighBp)
-                putBoolean("backup_has_low_bp", hasLowBp)
-                putBoolean("backup_has_diabetes", hasDiabetes)
-                putString("backup_chronic_others", chronicOthers)
-                apply()
-            }
-
             val existing = repository.getPregnancy()
             val computedAge = birthDate?.let { calculateAge(it) } ?: existing?.age
             val dueDate = if (isPregnant && lastPeriodDate != null) {
@@ -1476,18 +1512,6 @@ class WomanCompanionViewModel(
                 }
             } else existing?.bmiCategory
 
-            // تحديث SharedPreferences كنسخة احتياطية سريعة
-            sharedPrefs.edit().apply {
-                putString("backup_mother_name", motherName)
-                putString("backup_nickname", nickname)
-                if (birthDate != null) putLong("backup_birth_date", birthDate) else remove("backup_birth_date")
-                putBoolean("backup_has_high_bp", hasHighBp)
-                putBoolean("backup_has_low_bp", hasLowBp)
-                putBoolean("backup_has_diabetes", hasDiabetes)
-                putString("backup_chronic_others", chronicOthers)
-                apply()
-            }
-
             val updated = (existing ?: PregnancyEntity()).copy(
                 motherName = motherName.trim(),
                 nickname = nickname.trim(),
@@ -1558,7 +1582,14 @@ class WomanCompanionViewModel(
     }
 
     // Water tracker
-    fun addWater(amountMl: Int) {
+    fun addWater(amountMl: Int, recordInUndo: Boolean = true) {
+        if (amountMl <= 0) return
+        if (recordInUndo) {
+            synchronized(waterAddHistory) {
+                waterAddHistory.addLast(amountMl)
+                _lastWaterAddedMl.value = amountMl
+            }
+        }
         viewModelScope.launch(coroutineExceptionHandler) {
             val today = getStartOfDay()
             val existing = repository.getWaterLogForDate(today)
@@ -1576,7 +1607,30 @@ class WomanCompanionViewModel(
         }
     }
 
+    fun undoLastWater() {
+        val lastAmount = synchronized(waterAddHistory) {
+            val popped = waterAddHistory.removeLastOrNull()
+            _lastWaterAddedMl.value = waterAddHistory.lastOrNull()
+            popped
+        } ?: return
+
+        viewModelScope.launch(coroutineExceptionHandler) {
+            val today = getStartOfDay()
+            val existing = repository.getWaterLogForDate(today)
+            if (existing != null) {
+                val updated = (existing.amountMl - lastAmount).coerceAtLeast(0)
+                repository.insertWaterLog(existing.copy(amountMl = updated))
+                notifyLocalDataSaved()
+                WomanCompanionAppWidget.updateAllWidgets(getApplication())
+            }
+        }
+    }
+
     fun resetTodayWater() {
+        synchronized(waterAddHistory) {
+            waterAddHistory.clear()
+            _lastWaterAddedMl.value = null
+        }
         viewModelScope.launch(coroutineExceptionHandler) {
             val today = getStartOfDay()
             val existing = repository.getWaterLogForDate(today)
@@ -1662,15 +1716,38 @@ class WomanCompanionViewModel(
             }
 
             if (finalWaterBenefit > 0) {
-                addWater(finalWaterBenefit)
+                addWater(finalWaterBenefit, recordInUndo = false)
             }
             notifyLocalDataSaved()
         }
     }
 
-    fun deleteNutritionMeal(log: NutritionLog) {
+    fun updateNutritionMeal(log: NutritionLog) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            repository.insertNutritionLog(log)
+            notifyLocalDataSaved()
+        }
+    }
+
+    fun restoreNutritionMeal(log: NutritionLog) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            repository.insertNutritionLog(log)
+            notifyLocalDataSaved()
+        }
+    }
+
+    fun deleteNutritionMeal(log: NutritionLog, deductWaterBenefit: Boolean = false) {
         viewModelScope.launch(coroutineExceptionHandler) {
             repository.deleteNutritionLog(log)
+            if (deductWaterBenefit && log.waterBenefitMl > 0) {
+                val today = getStartOfDay()
+                val existingWater = repository.getWaterLogForDate(today)
+                if (existingWater != null) {
+                    val updated = (existingWater.amountMl - log.waterBenefitMl).coerceAtLeast(0)
+                    repository.insertWaterLog(existingWater.copy(amountMl = updated))
+                    WomanCompanionAppWidget.updateAllWidgets(getApplication())
+                }
+            }
         }
     }
 
@@ -2017,6 +2094,13 @@ class WomanCompanionViewModel(
         }
     }
 
+    fun restoreSymptom(log: SymptomLog) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            repository.insertSymptomLog(log)
+            notifyLocalDataSaved()
+        }
+    }
+
     // Blood pressure logger
     fun addBloodPressureLog(systolic: Int, diastolic: Int, pulse: Int?, notes: String?) {
         viewModelScope.launch(coroutineExceptionHandler) {
@@ -2036,6 +2120,13 @@ class WomanCompanionViewModel(
     fun deleteBloodPressureLog(log: BloodPressureLog) {
         viewModelScope.launch(coroutineExceptionHandler) {
             repository.deleteBloodPressureLog(log)
+        }
+    }
+
+    fun restoreBloodPressureLog(log: BloodPressureLog) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            repository.insertBloodPressureLog(log)
+            notifyLocalDataSaved()
         }
     }
 
@@ -2090,6 +2181,13 @@ class WomanCompanionViewModel(
     fun deleteJournal(entry: JournalEntry) {
         viewModelScope.launch(coroutineExceptionHandler) {
             repository.deleteJournalEntry(entry)
+        }
+    }
+
+    fun restoreJournal(entry: JournalEntry) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            repository.insertJournalEntry(entry)
+            notifyLocalDataSaved()
         }
     }
 
@@ -2159,9 +2257,7 @@ class WomanCompanionViewModel(
                     userApiKey = finalApiKey
                 )
             )
-            sharedPrefs.edit()
-                .putBoolean(ReminderScheduler.PREF_STEALTH_MODE, isStealth)
-                .apply()
+            preferencesRepository.setStealthModeFallback(isStealth)
             if (!finalLockEnabled) {
                 _isLocked.value = false
             }
@@ -2205,8 +2301,7 @@ class WomanCompanionViewModel(
             if (result != null) {
                 try {
                     val currentHash = result.hashCode().toString()
-                    val prefs = getApplication<Application>().getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
-                    prefs.edit().putString("last_synced_hash", currentHash).apply()
+                    preferencesRepository.setLastSyncedHash(currentHash)
                     _isGitHubUpdateAvailable.value = false
                 } catch (e: Exception) {
                     com.example.util.AppLogger.w("WomanCompanionViewModel", "Failed to save synced hash", e)
@@ -2286,26 +2381,11 @@ class WomanCompanionViewModel(
     fun factoryReset() {
         viewModelScope.launch(coroutineExceptionHandler) {
             repository.factoryReset()
-            sharedPrefs.edit().clear().apply()
-            getApplication<Application>()
-                .getSharedPreferences("dashboard_layout_prefs", Context.MODE_PRIVATE)
-                .edit()
-                .clear()
-                .apply()
+            preferencesRepository.clearAll()
+            AppPreferencesRepository.clearAllLegacyPreferenceFiles(getApplication())
             ReminderScheduler.scheduleDaytimeWaterReminders(getApplication(), false)
             _isLocked.value = false
-            _activeSubScreen.value = null
-            _favoriteFoods.value = emptySet()
-            _foodLogCounts.value = emptyMap()
-            _completedWorkoutsCount.value = 0
-            _workoutStreak.value = 0
-            _hasExportedBackupState.value = false
-            _hasGeneratedDoctorReportState.value = false
-            _isWaterReminderEnabled.value = false
             _isGitHubUpdateAvailable.value = false
-            _nifasDurationDaysState.value = 40
-            _showPastPregnancyMemoriesState.value = true
-            _isUpdatesBannerDismissed.value = false
         }
     }
 
@@ -2451,47 +2531,36 @@ class WomanCompanionViewModel(
         )
     }
 
-    // --- 💧 Smart Water Daytime Reminders & Quiet Hours Control ---
-    private val _isWaterReminderEnabled = MutableStateFlow(
-        sharedPrefs.getBoolean("water_reminders_enabled", false)
-    )
-    val isWaterReminderEnabled: StateFlow<Boolean> = _isWaterReminderEnabled.asStateFlow()
+    // --- 💧 Smart Water Daytime Reminders & Quiet Hours Control (SSOT) ---
+    val isWaterReminderEnabled: StateFlow<Boolean> =
+        prefSlice(initialPrefsSnapshot.isWaterReminderEnabled) { it.isWaterReminderEnabled }
 
     fun toggleWaterReminders(enabled: Boolean) {
-        _isWaterReminderEnabled.value = enabled
-        sharedPrefs.edit().putBoolean("water_reminders_enabled", enabled).apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setWaterReminderEnabled(enabled)
+        }
         ReminderScheduler.scheduleDaytimeWaterReminders(getApplication(), enabled)
     }
 
-    private val _quietHoursEnabledState = MutableStateFlow(
-        sharedPrefs.getBoolean(ReminderScheduler.PREF_QUIET_HOURS_ENABLED, true)
-    )
-    val quietHoursEnabledState: StateFlow<Boolean> = _quietHoursEnabledState.asStateFlow()
+    val quietHoursEnabledState: StateFlow<Boolean> =
+        prefSlice(initialPrefsSnapshot.quietHoursEnabled) { it.quietHoursEnabled }
 
-    private val _quietHoursStartHourState = MutableStateFlow(
-        sharedPrefs.getInt(ReminderScheduler.PREF_QUIET_HOURS_START, 22)
-    )
-    val quietHoursStartHourState: StateFlow<Int> = _quietHoursStartHourState.asStateFlow()
+    val quietHoursStartHourState: StateFlow<Int> =
+        prefSlice(initialPrefsSnapshot.quietHoursStartHour) { it.quietHoursStartHour }
 
-    private val _quietHoursEndHourState = MutableStateFlow(
-        sharedPrefs.getInt(ReminderScheduler.PREF_QUIET_HOURS_END, 7)
-    )
-    val quietHoursEndHourState: StateFlow<Int> = _quietHoursEndHourState.asStateFlow()
+    val quietHoursEndHourState: StateFlow<Int> =
+        prefSlice(initialPrefsSnapshot.quietHoursEndHour) { it.quietHoursEndHour }
 
     fun setQuietHoursEnabled(enabled: Boolean) {
-        _quietHoursEnabledState.value = enabled
-        sharedPrefs.edit().putBoolean(ReminderScheduler.PREF_QUIET_HOURS_ENABLED, enabled).apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setQuietHoursEnabled(enabled)
+        }
     }
 
     fun setQuietHoursRange(startHour: Int, endHour: Int) {
-        val safeStart = ((startHour % 24) + 24) % 24
-        val safeEnd = ((endHour % 24) + 24) % 24
-        _quietHoursStartHourState.value = safeStart
-        _quietHoursEndHourState.value = safeEnd
-        sharedPrefs.edit()
-            .putInt(ReminderScheduler.PREF_QUIET_HOURS_START, safeStart)
-            .putInt(ReminderScheduler.PREF_QUIET_HOURS_END, safeEnd)
-            .apply()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setQuietHoursRange(startHour, endHour)
+        }
     }
 
     fun clearAllDrawerNotifications() {
@@ -2698,38 +2767,27 @@ class WomanCompanionViewModel(
         }
     }
 
-    fun startBreastfeedingTimer(side: String = _breastfeedingTimerState.value.side) {
+    fun startBreastfeedingTimer(side: String = breastfeedingTimerState.value.side) {
         val now = System.currentTimeMillis()
-        sharedPrefs.edit()
-            .putBoolean("bf_timer_running", true)
-            .putString("bf_timer_side", side)
-            .putLong("bf_timer_start", now)
-            .apply()
-        _breastfeedingTimerState.value = BreastfeedingTimerState(
-            isRunning = true,
-            side = side,
-            startTimeMillis = now
-        )
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.startBreastfeedingTimer(side, now)
+        }
     }
 
     fun setBreastfeedingTimerSide(side: String) {
-        sharedPrefs.edit().putString("bf_timer_side", side).apply()
-        _breastfeedingTimerState.value = _breastfeedingTimerState.value.copy(side = side)
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.setBreastfeedingTimerSide(side)
+        }
     }
 
     fun cancelBreastfeedingTimer() {
-        sharedPrefs.edit()
-            .putBoolean("bf_timer_running", false)
-            .putLong("bf_timer_start", 0L)
-            .apply()
-        _breastfeedingTimerState.value = _breastfeedingTimerState.value.copy(
-            isRunning = false,
-            startTimeMillis = 0L
-        )
+        viewModelScope.launch(coroutineExceptionHandler) {
+            preferencesRepository.cancelBreastfeedingTimer()
+        }
     }
 
     fun stopAndSaveBreastfeedingTimer(babyId: Int): Int {
-        val current = _breastfeedingTimerState.value
+        val current = breastfeedingTimerState.value
         val elapsedSeconds = if (current.isRunning && current.startTimeMillis > 0L) {
             ((System.currentTimeMillis() - current.startTimeMillis) / 1000L).coerceAtLeast(1L)
         } else 0L

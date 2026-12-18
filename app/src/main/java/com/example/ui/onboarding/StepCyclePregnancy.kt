@@ -23,6 +23,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -46,52 +47,46 @@ fun StepCyclePregnancy(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            modifier = Modifier.padding(2.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF00C0A5).copy(alpha = 0.2f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("🤰", fontSize = 22.sp)
+                    Text("🤰", fontSize = 18.sp)
                 }
                 Column {
                     Text(
                         text = "تتبع الحمل والدورة الشهرية",
                         fontWeight = FontWeight.Bold,
                         color = SoftTheme.TextWhite,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontSize = 18.sp
+                        fontSize = 16.sp
                     )
                     Text(
-                        text = "حساب دقيق لأسابيع الحمل أو نافذة الخصوبة القادمة",
+                        text = "حساب دقيق لأسابيع الحمل أو نافذة الخصوبة",
                         color = SoftTheme.SoftGray,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Text(
-                text = "دعينا نحدد وضعكِ الحالي بدقة. تفعيل طور الحمل سيفتح لكِ أدلة أسبوعية مفصلة عن نمو جنينكِ، بينما تتبع الدورة سيحسب مواعيد التبويض والخصوبة.",
-                color = SoftTheme.SoftGray,
-                style = MaterialTheme.typography.bodyMedium,
-                lineHeight = 22.sp
-            )
-
-            // Dual Mode Split Showcase Card
+            // Compact Dual Mode Split Showcase Card
             Card(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = SoftTheme.DeepSlate.copy(alpha = 0.6f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(140.dp)
+                    .height(84.dp)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Image(
@@ -107,7 +102,7 @@ fun StepCyclePregnancy(
                                 Brush.verticalGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        Color.Black.copy(alpha = 0.75f)
+                                        Color.Black.copy(alpha = 0.78f)
                                     )
                                 )
                             )
@@ -115,54 +110,56 @@ fun StepCyclePregnancy(
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("✨", fontSize = 18.sp)
+                        Text("✨", fontSize = 16.sp)
                         Column {
                             Text(
                                 text = "تطبيق واحد.. لرحلتين متكاملتين",
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
-                                fontSize = 15.sp
+                                fontSize = 13.sp
                             )
                             Text(
-                                text = "تتبع ذكي للدورة والخصوبة 🩸 أو رحلة حمل مباركة 🤰",
+                                text = "متابعة الدورة والخصوبة 🩸 أو رحلة الحمل 🤰",
                                 color = SoftTheme.MintTeal,
-                                fontSize = 11.sp
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
 
-            HorizontalDivider(color = Color(0xFF00C0A5).copy(alpha = 0.25f), thickness = 1.dp)
-
             // Pregnancy Toggle Switch
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .heightIn(min = 56.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(SoftTheme.DeepSlate.copy(alpha = 0.5f))
-                    .border(1.dp, Color(0xFF00C0A5).copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0xFF00C0A5).copy(alpha = 0.3f), RoundedCornerShape(14.dp))
                     .clickable { onPregnantChange(!isPregnant) }
-                    .padding(14.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = "هل يوجد حمل حالياً؟ 🤰",
                         color = SoftTheme.TextWhite,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+                        fontSize = 14.sp
                     )
                     Text(
-                        text = "نعم، أريد تشغيل حاسبة الحمل وأدوات صحة الجنين اليومية.",
+                        text = "تفعيل حاسبة الحمل وأدوات نمو الجنين اليومية",
                         color = SoftTheme.SoftGray,
                         fontSize = 11.sp,
-                        lineHeight = 16.sp
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Switch(
@@ -180,13 +177,13 @@ fun StepCyclePregnancy(
             // Last Period Date Picker
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = if (isPregnant) "تاريخ بداية آخر دورة شهرية (لحساب موعد الولادة المتوقع):" else "تاريخ بداية آخر دورة شهرية (لحساب دورتكِ القادمة):",
+                    text = if (isPregnant) "بداية آخر دورة (لحساب موعد الولادة):" else "بداية آخر دورة شهرية:",
                     color = SoftTheme.TextWhite,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
+                    fontSize = 12.sp
                 )
                 Button(
                     onClick = {
@@ -220,13 +217,14 @@ fun StepCyclePregnancy(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .height(48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = SoftTheme.DeepSlate.copy(alpha = 0.6f),
                         contentColor = SoftTheme.TextWhite
                     ),
                     border = BorderStroke(1.dp, Color(0xFF00C0A5).copy(alpha = 0.4f)),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -235,16 +233,19 @@ fun StepCyclePregnancy(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Text("🗓️", fontSize = 18.sp)
+                            Text("🗓️", fontSize = 16.sp)
                             Text(
                                 text = if (lastPeriodDateMs != null) formatGregorianDate(lastPeriodDateMs) else "انقري لتحديد تاريخ بدء آخر دورة",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Icon(Icons.Default.DateRange, contentDescription = null, tint = Color(0xFF00C0A5), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.DateRange, contentDescription = null, tint = Color(0xFF00C0A5), modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -252,13 +253,13 @@ fun StepCyclePregnancy(
             // Last Period End Date Picker
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "تاريخ انتهاء الدورة الشهرية الأخيرة (إن كنتِ تذكرينه):",
+                    text = "انتهاء آخر دورة (اختياري):",
                     color = SoftTheme.TextWhite,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
+                    fontSize = 12.sp
                 )
                 Button(
                     onClick = {
@@ -289,13 +290,14 @@ fun StepCyclePregnancy(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .height(48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = SoftTheme.DeepSlate.copy(alpha = 0.6f),
                         contentColor = SoftTheme.TextWhite
                     ),
                     border = BorderStroke(1.dp, Color(0xFF00C0A5).copy(alpha = 0.4f)),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -304,16 +306,19 @@ fun StepCyclePregnancy(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Text("🏁", fontSize = 18.sp)
+                            Text("🏁", fontSize = 16.sp)
                             Text(
                                 text = if (lastPeriodEndDateMs != null) formatGregorianDate(lastPeriodEndDateMs) else "انقري لتحديد تاريخ انتهاء الدورة",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Icon(Icons.Default.Done, contentDescription = null, tint = Color(0xFF00C0A5), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Done, contentDescription = null, tint = Color(0xFF00C0A5), modifier = Modifier.size(16.dp))
                     }
                 }
             }

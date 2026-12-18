@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.viewmodel.*
 import kotlinx.coroutines.launch
 
@@ -49,27 +50,9 @@ data class HospitalBagItem(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HospitalBagScreen(viewModel: WomanCompanionViewModel) {
-    val context = LocalContext.current
-    val prefs = remember {
-        val unified = context.getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
-        val legacy = context.getSharedPreferences("hospital_bag_prefs", Context.MODE_PRIVATE)
-        // Migrate legacy entries if any exist and unified doesn't have them
-        if (legacy.all.isNotEmpty() && !unified.contains("hospital_bag_migrated")) {
-            val editor = unified.edit()
-            legacy.all.forEach { (key, value) ->
-                when (value) {
-                    is Boolean -> editor.putBoolean(key, value)
-                    is Int -> editor.putInt(key, value)
-                    is Long -> editor.putLong(key, value)
-                    is Float -> editor.putFloat(key, value)
-                    is String -> editor.putString(key, value)
-                }
-            }
-            editor.putBoolean("hospital_bag_migrated", true).apply()
-        }
-        unified
-    }
-    
+    val checkedIds by viewModel.hospitalBagCheckedIdsState.collectAsStateWithLifecycle()
+    val customEntries by viewModel.hospitalBagCustomItemsState.collectAsStateWithLifecycle()
+
     val initialItems = remember {
         listOf(
             // Mom
@@ -98,25 +81,21 @@ fun HospitalBagScreen(viewModel: WomanCompanionViewModel) {
         )
     }
 
-    val loadSavedItems = remember {
-        val customCount = prefs.getInt("custom_items_count", 0)
-        val loadedCustomList = (0 until customCount).mapNotNull { idx ->
-            val id = prefs.getString("custom_${idx}_id", null) ?: return@mapNotNull null
-            val title = prefs.getString("custom_${idx}_title", "") ?: ""
-            val category = prefs.getString("custom_${idx}_cat", "MOM") ?: "MOM"
-            val tip = prefs.getString("custom_${idx}_tip", null)
-            val isChecked = prefs.getBoolean("item_$id", false)
-            HospitalBagItem(id = id, title = title, category = category, isChecked = isChecked, tip = tip)
-        }
-
+    val itemsList = remember(checkedIds, customEntries) {
         val baseList = initialItems.map { item ->
-            val savedState = prefs.getBoolean("item_${item.id}", false)
-            item.copy(isChecked = savedState)
+            item.copy(isChecked = item.id in checkedIds)
         }
-        baseList + loadedCustomList
+        val customList = customEntries.map { entry ->
+            HospitalBagItem(
+                id = entry.id,
+                title = entry.title,
+                category = entry.category,
+                isChecked = entry.id in checkedIds,
+                tip = entry.tip
+            )
+        }
+        baseList + customList
     }
-
-    var itemsList by remember { mutableStateOf(loadSavedItems) }
 
     var selectedCategory by remember { mutableStateOf("ALL") }
     var newItemText by remember { mutableStateOf("") }
@@ -266,11 +245,7 @@ fun HospitalBagScreen(viewModel: WomanCompanionViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        val newChecked = !item.isChecked
-                        prefs.edit().putBoolean("item_${item.id}", newChecked).apply()
-                        itemsList = itemsList.map {
-                            if (it.id == item.id) it.copy(isChecked = newChecked) else it
-                        }
+                        viewModel.setHospitalBagItemChecked(item.id, !item.isChecked)
                     }
             ) {
                 Row(
@@ -283,10 +258,7 @@ fun HospitalBagScreen(viewModel: WomanCompanionViewModel) {
                     Checkbox(
                         checked = item.isChecked,
                         onCheckedChange = { newChecked ->
-                            prefs.edit().putBoolean("item_${item.id}", newChecked).apply()
-                            itemsList = itemsList.map {
-                                if (it.id == item.id) it.copy(isChecked = newChecked) else it
-                            }
+                            viewModel.setHospitalBagItemChecked(item.id, newChecked)
                         },
                         colors = CheckboxDefaults.colors(
                             checkedColor = SoftTheme.MintTeal,
@@ -315,19 +287,7 @@ fun HospitalBagScreen(viewModel: WomanCompanionViewModel) {
                     if (item.id.startsWith("custom_")) {
                         IconButton(
                             onClick = {
-                                val updated = itemsList.filter { it.id != item.id }
-                                itemsList = updated
-                                val customOnly = updated.filter { it.id.startsWith("custom_") }
-                                val editor = prefs.edit()
-                                editor.putInt("custom_items_count", customOnly.size)
-                                customOnly.forEachIndexed { index, cItem ->
-                                    editor.putString("custom_${index}_id", cItem.id)
-                                    editor.putString("custom_${index}_title", cItem.title)
-                                    editor.putString("custom_${index}_cat", cItem.category)
-                                    editor.putString("custom_${index}_tip", cItem.tip)
-                                }
-                                editor.remove("item_${item.id}")
-                                editor.apply()
+                                viewModel.removeCustomHospitalBagItem(item.id)
                             },
                             modifier = Modifier.size(28.dp)
                         ) {
@@ -432,24 +392,12 @@ fun HospitalBagScreen(viewModel: WomanCompanionViewModel) {
                             onClick = {
                                 if (newItemText.isNotBlank()) {
                                     val newId = "custom_${System.currentTimeMillis()}"
-                                    val createdItem = HospitalBagItem(
+                                    viewModel.addCustomHospitalBagItem(
                                         id = newId,
                                         title = newItemText.trim(),
                                         category = itemCategory,
                                         tip = itemTip.ifBlank { null }
                                     )
-                                    val updated = itemsList + createdItem
-                                    itemsList = updated
-                                    val customOnly = updated.filter { it.id.startsWith("custom_") }
-                                    val editor = prefs.edit()
-                                    editor.putInt("custom_items_count", customOnly.size)
-                                    customOnly.forEachIndexed { index, cItem ->
-                                        editor.putString("custom_${index}_id", cItem.id)
-                                        editor.putString("custom_${index}_title", cItem.title)
-                                        editor.putString("custom_${index}_cat", cItem.category)
-                                        editor.putString("custom_${index}_tip", cItem.tip)
-                                    }
-                                    editor.apply()
                                     newItemText = ""
                                     itemTip = ""
                                     showAddItemDialog = false

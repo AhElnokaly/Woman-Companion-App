@@ -133,9 +133,9 @@ class WomanCompanionAppWidget : AppWidgetProvider() {
         )
         views.setOnClickPendingIntent(R.id.btn_quick_water, quickWaterPendingIntent)
 
-        // 3. Read Database & SharedPreferences
+        // 3. Read Database (SSOT for health records) & AppPreferencesRepository (SSOT for app preferences)
         try {
-            val sharedPrefs = context.getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
+            val prefsSnapshot = com.example.data.AppPreferencesRepository.getInstance(context).snapshot()
             val db = AppDatabase.getDatabase(context.applicationContext)
             val dao = db.womanCompanionDao()
 
@@ -143,20 +143,13 @@ class WomanCompanionAppWidget : AppWidgetProvider() {
             val sdf = SimpleDateFormat("EEEE d MMMM", Locale.forLanguageTag("ar"))
             views.setTextViewText(R.id.widget_date, sdf.format(Date()))
 
-            // Pregnancy / Cycle status
+            // Pregnancy / Cycle status from Room SSOT
             val dbPregnancy = dao.getPregnancy()
-            val isPregnant = dbPregnancy?.isPregnant ?: sharedPrefs.getBoolean("backup_is_pregnant", true)
-            val lastPeriodDate = dbPregnancy?.lastPeriodDate ?: sharedPrefs.getLong("backup_last_period_date", 0L)
-            val dueDate = dbPregnancy?.dueDate
-
+            val isPregnant = dbPregnancy?.isPregnant == true
             val progression = if (dbPregnancy != null) {
                 WomanCompanionCalculators.getPregnancyProgression(dbPregnancy)
             } else {
-                WomanCompanionCalculators.getPregnancyProgression(
-                    lastPeriodDate = if (lastPeriodDate > 0L) lastPeriodDate else null,
-                    dueDate = dueDate,
-                    isPregnant = isPregnant
-                )
+                null
             }
 
             if (isPregnant && progression != null && progression.weeks > 0) {
@@ -206,7 +199,10 @@ class WomanCompanionAppWidget : AppWidgetProvider() {
             }
             val todayLog = dao.getWaterLogForDate(todayCal.timeInMillis)
             val currentMl = todayLog?.amountMl ?: 0
-            val targetMl = if (isPregnant) 2500 else 2000
+            val targetMl = WomanCompanionCalculators.getWaterTarget(
+                isPregnant = isPregnant,
+                extraWaterMl = prefsSnapshot.weatherExtraWaterMl
+            )
             val cups = currentMl / 250
 
             views.setTextViewText(R.id.widget_water_amount, "$currentMl / $targetMl مل")

@@ -22,8 +22,7 @@ class WeeklyDigestWorker(
         val dao = db.womanCompanionDao()
         val activePreg = dao.getPregnancy()
 
-        val sharedPrefs = context.getSharedPreferences(ReminderScheduler.PREFS_NAME, Context.MODE_PRIVATE)
-        val streak = sharedPrefs.getInt("workout_streak", 0)
+        val streak = com.example.data.AppPreferencesRepository.getInstance(context).snapshot().workoutStreak
 
         val title = "ملخصكِ الأسبوعي الشخصي 🌸"
         val body = if (activePreg != null && activePreg.isPregnant && activePreg.lastPeriodDate != null) {

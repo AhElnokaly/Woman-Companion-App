@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.GlassmorphicCard
@@ -34,183 +35,133 @@ fun StepChronicDiseases(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            modifier = Modifier.padding(2.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(SoftTheme.MintTeal.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("🩺", fontSize = 22.sp)
+                    Text("🩺", fontSize = 18.sp)
                 }
                 Column {
                     Text(
                         text = "الوضع الصحي والوقائي",
                         fontWeight = FontWeight.Bold,
                         color = SoftTheme.TextWhite,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontSize = 18.sp
+                        fontSize = 16.sp
                     )
                     Text(
-                        text = "جوري ستقوم بتعديل المحتوى بناءً على الأمراض المزمنة",
+                        text = "لتخصيص الأغذية والتنبيهات بما يناسب صحتكِ",
                         color = SoftTheme.SoftGray,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Text(
-                text = "عزيزتي، صحتكِ فوق كل شيء. تفاصيل السكر والضغط بالغة الأهمية لتستطيع جوري تنبيهكِ لما يفيدكِ وما قد يضركِ من أغذية وتمارين ووجبات ومشروبات ساخنة.",
-                color = SoftTheme.SoftGray,
-                style = MaterialTheme.typography.bodyMedium,
-                lineHeight = 22.sp
+            HorizontalDivider(color = Color(0xFFFFB300).copy(alpha = 0.22f), thickness = 1.dp)
+
+            CompactConditionToggleRow(
+                checked = hasHighBp,
+                onCheckedChange = onHighBpChange,
+                title = "ضغط دم مرتفع (عالي) 📈",
+                subtitle = "التنبيه من الموالح والصوديوم ودعم المشروبات المهدئة."
             )
 
-            HorizontalDivider(color = Color(0xFFFFB300).copy(alpha = 0.25f), thickness = 1.dp)
+            CompactConditionToggleRow(
+                checked = hasLowBp,
+                onCheckedChange = onLowBpChange,
+                title = "ضغط دم منخفض (واطي) 📉",
+                subtitle = "التذكير بالسوائل الداعمة وتجنب الإجهاد والدوار."
+            )
 
-            // High Blood Pressure
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (hasHighBp) Color(0xFFFFB300).copy(alpha = 0.1f) else SoftTheme.DeepSlate.copy(alpha = 0.3f))
-                    .border(1.dp, if (hasHighBp) Color(0xFFFFB300).copy(alpha = 0.5f) else Color.Transparent, RoundedCornerShape(16.dp))
-                    .clickable { onHighBpChange(!hasHighBp) }
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Checkbox(
-                    checked = hasHighBp,
-                    onCheckedChange = onHighBpChange,
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = Color(0xFFFFB300),
-                        checkmarkColor = Color.Black
-                    )
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "ضغط دم مرتفع (عالي) 📈",
-                        color = SoftTheme.TextWhite,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                    Text(
-                        text = "جوري ستنبهكِ للابتعاد التام عن الموالح والصوديوم وتحثكِ على الكركديه البارد.",
-                        color = SoftTheme.SoftGray,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-
-            // Low Blood Pressure
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (hasLowBp) Color(0xFFFFB300).copy(alpha = 0.1f) else SoftTheme.DeepSlate.copy(alpha = 0.3f))
-                    .border(1.dp, if (hasLowBp) Color(0xFFFFB300).copy(alpha = 0.5f) else Color.Transparent, RoundedCornerShape(16.dp))
-                    .clickable { onLowBpChange(!hasLowBp) }
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Checkbox(
-                    checked = hasLowBp,
-                    onCheckedChange = onLowBpChange,
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = Color(0xFFFFB300),
-                        checkmarkColor = Color.Black
-                    )
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "ضغط دم منخفض (واطي) 📉",
-                        color = SoftTheme.TextWhite,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                    Text(
-                        text = "جوري ستذكركِ بمشروبات مرطبة لزيادة ضغط الدم وتجنب الإرهاق والدوار المفاجئ.",
-                        color = SoftTheme.SoftGray,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-
-            // Diabetes
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (hasDiabetes) Color(0xFFFFB300).copy(alpha = 0.1f) else SoftTheme.DeepSlate.copy(alpha = 0.3f))
-                    .border(1.dp, if (hasDiabetes) Color(0xFFFFB300).copy(alpha = 0.5f) else Color.Transparent, RoundedCornerShape(16.dp))
-                    .clickable { onDiabetesChange(!hasDiabetes) }
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Checkbox(
-                    checked = hasDiabetes,
-                    onCheckedChange = onDiabetesChange,
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = Color(0xFFFFB300),
-                        checkmarkColor = Color.Black
-                    )
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "مرض السكري 🩸",
-                        color = SoftTheme.TextWhite,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                    Text(
-                        text = "جوري ستقوم بمراقبة الحلويات والوجبات وحساب النشويات لتجنب طفرات الأنسولين.",
-                        color = SoftTheme.SoftGray,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
+            CompactConditionToggleRow(
+                checked = hasDiabetes,
+                onCheckedChange = onDiabetesChange,
+                title = "مرض السكري 🩸",
+                subtitle = "مراقبة النشويات والسكريات لتوازن الطاقة."
+            )
 
             // Chronic Others Input
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "هل لديكِ حالات صحية أو حساسية أخرى؟",
-                    color = SoftTheme.TextWhite,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
-                )
-                OutlinedTextField(
-                    value = chronicOthers,
-                    onValueChange = onChronicOthersChange,
-                    placeholder = { Text("مثال: أنيميا، حساسية لاكتوز، نقص فيتامين د...") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("onboarding_chronic_others"),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = SoftTheme.DeepSlate.copy(alpha = 0.5f),
-                        unfocusedContainerColor = SoftTheme.DeepSlate.copy(alpha = 0.3f),
-                        focusedBorderColor = Color(0xFFFFB300),
-                        unfocusedBorderColor = SoftTheme.SoftGray.copy(alpha = 0.3f),
-                        focusedTextColor = SoftTheme.TextWhite,
-                        unfocusedTextColor = SoftTheme.TextWhite,
-                        focusedPlaceholderColor = SoftTheme.SoftGray.copy(alpha = 0.7f),
-                        unfocusedPlaceholderColor = SoftTheme.SoftGray.copy(alpha = 0.5f)
-                    ),
-                    shape = RoundedCornerShape(14.dp)
-                )
-            }
+            OutlinedTextField(
+                value = chronicOthers,
+                onValueChange = onChronicOthersChange,
+                label = { Text("حالات أو حساسية أخرى (اختياري)", fontSize = 13.sp) },
+                placeholder = { Text("مثال: أنيميا، حساسية لاكتوز، فيتامين د...", fontSize = 12.sp) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("onboarding_chronic_others"),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = SoftTheme.DeepSlate.copy(alpha = 0.5f),
+                    unfocusedContainerColor = SoftTheme.DeepSlate.copy(alpha = 0.3f),
+                    focusedBorderColor = Color(0xFFFFB300),
+                    unfocusedBorderColor = SoftTheme.SoftGray.copy(alpha = 0.3f),
+                    focusedTextColor = SoftTheme.TextWhite,
+                    unfocusedTextColor = SoftTheme.TextWhite,
+                    focusedLabelColor = Color(0xFFFFB300),
+                    unfocusedLabelColor = SoftTheme.SoftGray,
+                    focusedPlaceholderColor = SoftTheme.SoftGray.copy(alpha = 0.7f),
+                    unfocusedPlaceholderColor = SoftTheme.SoftGray.copy(alpha = 0.5f)
+                ),
+                shape = RoundedCornerShape(14.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactConditionToggleRow(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    title: String,
+    subtitle: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (checked) Color(0xFFFFB300).copy(alpha = 0.1f) else SoftTheme.DeepSlate.copy(alpha = 0.3f))
+            .border(1.dp, if (checked) Color(0xFFFFB300).copy(alpha = 0.5f) else Color.Transparent, RoundedCornerShape(14.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = CheckboxDefaults.colors(
+                checkedColor = Color(0xFFFFB300),
+                checkmarkColor = Color.Black
+            )
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = SoftTheme.TextWhite,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = SoftTheme.SoftGray,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
