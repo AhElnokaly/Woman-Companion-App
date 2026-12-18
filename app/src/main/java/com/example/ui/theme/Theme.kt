@@ -13,28 +13,34 @@ import androidx.compose.ui.graphics.Color
 
 private val DarkColorScheme =
   darkColorScheme(
-    primary = Primitives.VibrantRoseDark,
-    secondary = Primitives.OceanMintDark,
-    tertiary = Primitives.LightPinkGlow,
+    primary = Primitives.EmeraldMintDark,
+    secondary = Primitives.SoftRoseDark,
+    tertiary = Primitives.SeafoamMintDark,
     background = Primitives.CosmicNavy,
     surface = Primitives.MidnightSlate,
-    onPrimary = Primitives.CosmicNavy,
-    onSecondary = Primitives.CosmicNavy,
-    onBackground = Primitives.LightPinkGlow,
-    onSurface = Primitives.LightPinkGlow
+    surfaceVariant = Primitives.ElevatedSlate,
+    outline = Primitives.SlateBorderDark,
+    onPrimary = Color(0xFF06211B),
+    onSecondary = Color(0xFF2B0B17),
+    onBackground = Primitives.OffWhiteDark,
+    onSurface = Primitives.OffWhiteDark,
+    onSurfaceVariant = Primitives.NeutralGrayDark
   )
 
 private val LightColorScheme =
   lightColorScheme(
     primary = Primitives.PassionRoseLight,
-    secondary = Primitives.ForestTealLight,
+    secondary = ModernHealthTokens.WomenPink,
     tertiary = Primitives.SoftRoseLight,
     background = Primitives.BlossomCream,
     surface = Primitives.PureWhite,
+    surfaceVariant = Primitives.SoftAlabaster,
+    outline = ModernHealthTokens.CardBorderLight,
     onPrimary = Primitives.PureWhite,
     onSecondary = Primitives.PureWhite,
     onBackground = Primitives.SlateBlueLight,
-    onSurface = Primitives.SlateBlueLight
+    onSurface = Primitives.SlateBlueLight,
+    onSurfaceVariant = Primitives.NeutralGrayLight
   )
 
 @Composable

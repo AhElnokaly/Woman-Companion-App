@@ -155,6 +155,29 @@ class WomanCompanionRepository(private val dao: WomanCompanionDao) {
     suspend fun deleteMaternalWeightLog(log: MaternalWeightLog) = dao.deleteMaternalWeightLog(log)
     suspend fun clearMaternalWeightLogs() = dao.clearMaternalWeightLogs()
 
+    // --- رعاية الطفل بعد الولادة ودفتر التطعيمات المصري ---
+    val allBabyProfilesFlow: Flow<List<BabyProfileEntity>> = dao.getAllBabyProfilesFlow()
+    val activeBabyProfileFlow: Flow<BabyProfileEntity?> = dao.getActiveBabyProfileFlow()
+    suspend fun getActiveBabyProfile(): BabyProfileEntity? = dao.getActiveBabyProfile()
+    suspend fun deactivateAllBabies() = dao.deactivateAllBabies()
+    suspend fun setActiveBaby(babyId: Int) = dao.setActiveBaby(babyId)
+    suspend fun saveBabyProfile(baby: BabyProfileEntity): Long = dao.insertOrUpdateBabyProfile(baby)
+    suspend fun deleteBabyProfile(baby: BabyProfileEntity) = dao.deleteBabyProfile(baby)
+
+    val allBabyVaccinationsFlow: Flow<List<BabyVaccinationRecord>> = dao.getAllBabyVaccinationsFlow()
+    suspend fun getVaccinationRecord(babyId: Int, vaccineCode: String): BabyVaccinationRecord? =
+        dao.getVaccinationRecord(babyId, vaccineCode)
+    suspend fun saveBabyVaccination(record: BabyVaccinationRecord): Long = dao.insertOrUpdateBabyVaccination(record)
+    suspend fun deleteBabyVaccination(record: BabyVaccinationRecord) = dao.deleteBabyVaccination(record)
+
+    val allBabyGrowthLogsFlow: Flow<List<BabyGrowthLog>> = dao.getAllBabyGrowthLogsFlow()
+    suspend fun insertBabyGrowthLog(log: BabyGrowthLog): Long = dao.insertBabyGrowthLog(log)
+    suspend fun deleteBabyGrowthLog(log: BabyGrowthLog) = dao.deleteBabyGrowthLog(log)
+
+    val allBabyDailyCareLogsFlow: Flow<List<BabyDailyCareLog>> = dao.getAllBabyDailyCareLogsFlow()
+    suspend fun insertBabyDailyCareLog(log: BabyDailyCareLog): Long = dao.insertBabyDailyCareLog(log)
+    suspend fun deleteBabyDailyCareLog(log: BabyDailyCareLog) = dao.deleteBabyDailyCareLog(log)
+
     // --- Factory Reset ---
     suspend fun factoryReset() {
         dao.deletePregnancy()
@@ -178,8 +201,11 @@ class WomanCompanionRepository(private val dao: WomanCompanionDao) {
         dao.clearShoppingList()
         dao.clearHouseholdTasks()
         dao.clearFetalGrowthLogs()
+        dao.clearContraceptiveMethods()
         dao.clearMaternalWeightLogs()
+        dao.clearBabyProfiles()
         // Reset app lock settings to default
-        dao.insertAppLockSettings(AppLockSettings(pinHash = null, isLockEnabled = false, isStealthModeEnabled = false, companionName = "جوري", dailyStepTarget = 6000))
+        dao.insertAppLockSettings(AppLockSettings(pinHash = null, isLockEnabled = false, isStealthModeEnabled = false, companionName = "جوري", dailyStepTarget = 6000, gitHubRepoUrl = null))
     }
 }
+

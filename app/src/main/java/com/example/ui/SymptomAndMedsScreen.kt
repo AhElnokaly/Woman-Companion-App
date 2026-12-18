@@ -25,8 +25,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.MedicationLog
+import com.example.ui.components.SymptomsSkeletonLoader
 import com.example.ui.meds.AddEditMedicationDialog
 import com.example.ui.meds.MedicationDoseHistoryDialog
 import com.example.ui.symptoms.AddBloodPressureDialog
@@ -44,6 +50,7 @@ fun SymptomAndMedsScreen(
 ) {
     val context = LocalContext.current
     val medications by viewModel.allMedicationsState.collectAsStateWithLifecycle()
+    val isSymptomsDataLoaded by viewModel.isSymptomsDataLoaded.collectAsStateWithLifecycle()
     val symptoms by viewModel.symptomLogsState.collectAsStateWithLifecycle()
     val bpLogs by viewModel.bloodPressureLogsState.collectAsStateWithLifecycle()
     val isWaterEnabled by viewModel.isWaterReminderEnabled.collectAsStateWithLifecycle()
@@ -59,6 +66,18 @@ fun SymptomAndMedsScreen(
     var viewingDoseHistoryMed by remember { mutableStateOf<MedicationLog?>(null) }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        AnimatedContent(
+            targetState = isSymptomsDataLoaded,
+            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
+            label = "symptoms_load_transition"
+        ) { loaded ->
+            if (!loaded) {
+                SymptomsSkeletonLoader(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                )
+            } else {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -491,6 +510,8 @@ fun SymptomAndMedsScreen(
                         }
                     }
                 }
+            }
+        }
             }
         }
     }

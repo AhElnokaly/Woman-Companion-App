@@ -43,23 +43,29 @@ class WomanCompanionAppWidget : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val scope = CoroutineScope(Dispatchers.IO)
-        scope.launch {
-            for (appWidgetId in appWidgetIds) {
-                updateAppWidget(context, appWidgetManager, appWidgetId)
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                for (appWidgetId in appWidgetIds) {
+                    updateAppWidget(appContext, appWidgetManager, appWidgetId)
+                }
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Error in widget onUpdate", e)
+            } finally {
+                pendingResult.finish()
             }
         }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
         val action = intent.action ?: return
-        
         if (action == ACTION_QUICK_ADD_WATER) {
-            val scope = CoroutineScope(Dispatchers.IO)
-            scope.launch {
+            val pendingResult = goAsync()
+            val appContext = context.applicationContext
+            CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    val db = AppDatabase.getDatabase(context.applicationContext)
+                    val db = AppDatabase.getDatabase(appContext)
                     val dao = db.womanCompanionDao()
                     val todayCal = Calendar.getInstance().apply {
                         set(Calendar.HOUR_OF_DAY, 0)
@@ -76,20 +82,26 @@ class WomanCompanionAppWidget : AppWidgetProvider() {
                     }
 
                     // Update UI widgets
-                    updateAllWidgets(context)
+                    updateAllWidgets(appContext)
 
                     CoroutineScope(Dispatchers.Main).launch {
-                        Toast.makeText(context, "تم تسجيل كوب ماء بنجاح (+250 مل) 💧🌸", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(appContext, "تم تسجيل كوب ماء بنجاح (+250 مل) 💧🌸", Toast.LENGTH_SHORT).show()
                     }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Failed to log quick water from widget", e)
+                } finally {
+                    pendingResult.finish()
                 }
             }
         } else if (action == ACTION_UPDATE_WIDGETS) {
             val appWidgetManager = AppWidgetManager.getInstance(context)
             val thisWidget = ComponentName(context, WomanCompanionAppWidget::class.java)
             val allWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
-            onUpdate(context, appWidgetManager, allWidgetIds)
+            if (allWidgetIds.isNotEmpty()) {
+                onUpdate(context, appWidgetManager, allWidgetIds)
+            }
+        } else {
+            super.onReceive(context, intent)
         }
     }
 

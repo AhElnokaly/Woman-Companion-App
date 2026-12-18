@@ -200,7 +200,7 @@ data class AppLockSettings(
     val companionName: String = "جوري",
     val dailyStepTarget: Int = 6000,
     val isDarkMode: Boolean = true,
-    val gitHubRepoUrl: String? = "https://raw.githubusercontent.com/your_username/your_repo/main/matrix.json",
+    val gitHubRepoUrl: String? = null,
     val userApiKey: String? = null
 )
 
@@ -368,6 +368,86 @@ data class ContraceptiveSymptomContext(
     val formattedLabel: String
 )
 
+// --- كيانات رعاية الطفل بعد الولادة ودفتر التطعيمات المصري ---
+@Entity(tableName = "baby_profiles")
+data class BabyProfileEntity(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val pregnancyId: Int? = null,
+    val name: String = "طفلي",
+    val gender: String = "غير محدد", // ولد | بنت | غير محدد
+    val birthDateMillis: Long,
+    val birthWeightKg: Double? = null,
+    val birthLengthCm: Double? = null,
+    val birthHeadCircumferenceCm: Double? = null,
+    val deliveryMethod: String? = null, // طبيعي | قيصري
+    val isActive: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
+)
 
+@Entity(
+    tableName = "baby_vaccinations",
+    foreignKeys = [
+        androidx.room.ForeignKey(
+            entity = BabyProfileEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["babyId"],
+            onDelete = androidx.room.ForeignKey.CASCADE
+        )
+    ],
+    indices = [androidx.room.Index("babyId"), androidx.room.Index(value = ["babyId", "vaccineCode"], unique = true)]
+)
+data class BabyVaccinationRecord(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val babyId: Int,
+    val vaccineCode: String,
+    val isTaken: Boolean = false,
+    val takenDateMillis: Long? = null,
+    val healthUnitName: String? = null,
+    val sideEffectsNotes: String? = null,
+    val reminderEnabled: Boolean = true
+)
 
+@Entity(
+    tableName = "baby_growth_logs",
+    foreignKeys = [
+        androidx.room.ForeignKey(
+            entity = BabyProfileEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["babyId"],
+            onDelete = androidx.room.ForeignKey.CASCADE
+        )
+    ],
+    indices = [androidx.room.Index("babyId")]
+)
+data class BabyGrowthLog(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val babyId: Int,
+    val dateMillis: Long = System.currentTimeMillis(),
+    val weightKg: Double? = null,
+    val lengthCm: Double? = null,
+    val headCircumferenceCm: Double? = null,
+    val notes: String? = null
+)
 
+@Entity(
+    tableName = "baby_daily_care_logs",
+    foreignKeys = [
+        androidx.room.ForeignKey(
+            entity = BabyProfileEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["babyId"],
+            onDelete = androidx.room.ForeignKey.CASCADE
+        )
+    ],
+    indices = [androidx.room.Index("babyId")]
+)
+data class BabyDailyCareLog(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val babyId: Int,
+    val timestamp: Long = System.currentTimeMillis(),
+    val careType: String, // FEED_BREAST, FEED_FORMULA, DIAPER_WET, DIAPER_DIRTY, SLEEP, MILESTONE
+    val durationMinutes: Int? = null,
+    val amountMl: Int? = null,
+    val side: String? = null, // يمين | شمال | كلاهما
+    val notes: String? = null
+)

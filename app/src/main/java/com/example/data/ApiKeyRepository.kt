@@ -7,6 +7,8 @@ import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import java.net.URI
+import java.util.Locale
 
 class ApiKeyRepository(private val context: Context) {
 
@@ -27,20 +29,30 @@ class ApiKeyRepository(private val context: Context) {
     companion object {
         const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/"
         const val ALLOWED_HOST = "generativelanguage.googleapis.com"
-        const val DEFAULT_MODEL = "gemini-3.5-flash"
+        const val DEFAULT_MODEL = "gemini-2.5-flash"
 
-        val ALLOWED_MODELS = setOf(
-            "gemini-3.5-flash",
-            "gemini-3.0-flash",
+        val ALLOWED_MODELS = listOf(
             "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-2.5-pro",
+            "gemini-2.0-flash",
             "gemini-1.5-flash",
             "gemini-1.5-pro"
         )
 
+        private val DEPRECATED_OR_INVALID_MODELS = setOf(
+            "gemini-3.5-flash",
+            "gemini-3.0-flash",
+            "gemini-pro"
+        )
+
         fun sanitizeModelName(rawModel: String?): String {
             if (rawModel.isNullOrBlank()) return DEFAULT_MODEL
-            val trimmed = rawModel.trim().lowercase(java.util.Locale.US)
-            return if (ALLOWED_MODELS.contains(trimmed) || trimmed.matches(Regex("^[a-z0-9.-]{3,40}$"))) {
+            val trimmed = rawModel.trim().lowercase(Locale.US)
+            if (DEPRECATED_OR_INVALID_MODELS.contains(trimmed)) {
+                return DEFAULT_MODEL
+            }
+            return if (ALLOWED_MODELS.contains(trimmed) || trimmed.matches(Regex("^gemini-[a-z0-9.-]{2,40}$"))) {
                 trimmed
             } else {
                 DEFAULT_MODEL
@@ -51,15 +63,15 @@ class ApiKeyRepository(private val context: Context) {
             if (rawUrl.isNullOrBlank()) return DEFAULT_BASE_URL
             return try {
                 val trimmed = rawUrl.trim()
-                val uri = java.net.URI(trimmed)
-                val host = uri.host?.lowercase(java.util.Locale.US)
-                val scheme = uri.scheme?.lowercase(java.util.Locale.US)
+                val uri = URI(trimmed)
+                val host = uri.host?.lowercase(Locale.US)
+                val scheme = uri.scheme?.lowercase(Locale.US)
                 if (scheme == "https" && host == ALLOWED_HOST) {
                     if (trimmed.endsWith("/")) trimmed else "$trimmed/"
                 } else {
                     DEFAULT_BASE_URL
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 DEFAULT_BASE_URL
             }
         }

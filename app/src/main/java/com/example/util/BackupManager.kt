@@ -36,7 +36,7 @@ object BackupManager {
             openHelper = factory.create(
                 SupportSQLiteOpenHelper.Configuration.builder(context)
                     .name(tempExportFile.absolutePath)
-                    .callback(object : SupportSQLiteOpenHelper.Callback(17) {
+                    .callback(object : SupportSQLiteOpenHelper.Callback(18) {
                         override fun onCreate(db: SupportSQLiteDatabase) {}
                         override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
                     })
@@ -93,7 +93,7 @@ object BackupManager {
                 openHelper = factory.create(
                     SupportSQLiteOpenHelper.Configuration.builder(context)
                         .name(tempFile.absolutePath)
-                        .callback(object : SupportSQLiteOpenHelper.Callback(17) {
+                        .callback(object : SupportSQLiteOpenHelper.Callback(18) {
                             override fun onCreate(db: SupportSQLiteDatabase) {}
                             override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
                         })
@@ -111,7 +111,7 @@ object BackupManager {
                 openHelper = factory.create(
                     SupportSQLiteOpenHelper.Configuration.builder(context)
                         .name(tempFile.absolutePath)
-                        .callback(object : SupportSQLiteOpenHelper.Callback(17) {
+                        .callback(object : SupportSQLiteOpenHelper.Callback(18) {
                             override fun onCreate(db: SupportSQLiteDatabase) {}
                             override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
                         })

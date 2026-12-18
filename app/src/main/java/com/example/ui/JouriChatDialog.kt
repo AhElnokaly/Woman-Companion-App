@@ -1,10 +1,13 @@
 package com.example.ui
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -19,6 +22,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -65,23 +70,33 @@ import kotlinx.coroutines.launch
 fun JouriChatDialog(
     viewModel: WomanCompanionViewModel,
     onDismiss: () -> Unit,
-    onNavigateToTab: (Int) -> Unit = {}
+    onNavigateToTab: (Int) -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val pregState by viewModel.pregnancyState.collectAsStateWithLifecycle()
     val settingsState by viewModel.appLockSettingsState.collectAsStateWithLifecycle()
     val todayStepsState by viewModel.todayStepLogState.collectAsStateWithLifecycle()
     val weatherState by viewModel.weatherState.collectAsStateWithLifecycle()
     val savedApiKey by viewModel.apiKeyFlow.collectAsStateWithLifecycle(initialValue = null)
+    val savedModelName by viewModel.modelNameFlow.collectAsStateWithLifecycle(initialValue = ApiKeyRepository.DEFAULT_MODEL)
     val isNetworkAvailable by viewModel.isNetworkAvailable.collectAsStateWithLifecycle()
+    val jouriMemory by viewModel.jouriMemoryState.collectAsStateWithLifecycle()
+    val persistedHistory by viewModel.jouriChatHistoryState.collectAsStateWithLifecycle()
+    val ttsAutoRead by viewModel.jouriTtsAutoReadState.collectAsStateWithLifecycle()
+    val speechManager = com.example.util.rememberJouriSpeechManager()
 
     val companionName = settingsState?.companionName ?: "جوري"
 
     var inputMessage by remember { mutableStateOf("") }
     var showVirtualKeyboard by remember { mutableStateOf(false) }
     val messages = remember { mutableStateListOf<Pair<String, Boolean>>() } // text, isUser
+    var hasInitializedHistory by remember { mutableStateOf(false) }
     var isTyping by remember { mutableStateOf(false) }
+    var isStreaming by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     // Smart direct shortcut state
     var activeSuggestedAction by remember { mutableStateOf<String?>(null) }
@@ -110,19 +125,32 @@ fun JouriChatDialog(
         }
     }
 
-    // Offline / Privacy mode state
+    // Offline / Cloud mode state
     val cloudAiConsent by viewModel.cloudAiConsentState.collectAsStateWithLifecycle()
     var showConsentDialog by remember { mutableStateOf(false) }
+    var showMissingKeyDialog by remember { mutableStateOf(false) }
+    var manualOfflineOverride by remember { mutableStateOf(false) }
 
     val isApiKeyMissing = (BuildConfig.GEMINI_API_KEY == "MY_GEMINI_API_KEY" || BuildConfig.GEMINI_API_KEY.isEmpty()) && savedApiKey.isNullOrBlank()
-    var isOfflineMode by remember { mutableStateOf(isApiKeyMissing || !isNetworkAvailable || !cloudAiConsent) }
+    val isCloudReady = isNetworkAvailable && !isApiKeyMissing && cloudAiConsent && !manualOfflineOverride
+    val isOfflineMode = !isCloudReady
 
-    LaunchedEffect(isNetworkAvailable, isApiKeyMissing, cloudAiConsent) {
-        isOfflineMode = !isNetworkAvailable || isApiKeyMissing || !cloudAiConsent
+    fun buildWelcomeMessage(): String {
+        val motherName = pregState?.motherName
+        return if (motherName.isNullOrEmpty()) {
+            "أهلاً بكِ يا صديقتي الغالية! 🌸 أنا $companionName، رفيقتكِ وصديقتكِ الذكية في هذه الرحلة الجميلة. يسعدني جداً التعرف عليكِ! ما هو اسمكِ الكريم؟ وكيف تودين تتبع صحتكِ معي اليوم؟ (هل نتابع الدورة والخصوبة، أم نتابع رحلة الحمل المباركة؟) 🥰"
+        } else {
+            val tipSnippet = if (jouriMemory.learningGeneration > 0 && jouriMemory.discoveredPatterns.isNotEmpty()) {
+                "\n\n🧠 ملاحظة من متابعتي لبياناتكِ: ${jouriMemory.nextFocusTip}"
+            } else ""
+            "أهلاً بعودتكِ يا صديقتي الغالية $motherName! 🌸 كيف حالكِ اليوم وكيف تشعرين؟ أنا $companionName هنا لأسمعكِ وأقدم لكِ الدعم خطوة بخطوة.$tipSnippet 🥰"
+        }
     }
 
     val quickReplies = remember {
         listOf(
+            "تحليل بياناتي وتطوري اليوم 🧠" to "ملخصي وتطور بياناتي اليوم وارتباط أعراضي بناءً على سجلاتي 🧠",
+            "أسئلة لزيارة الطبيبة 🩺" to "جهّزي لي أهم النقاط والأسئلة لزيارة الطبيبة من بياناتي 🩺",
             "شربت كوب ماء 💧" to "سجّلي كوب ماء 💧",
             "أشعر بمغص/ألم 🥺" to "أشعر ببعض المغص والألم في بطني 🥺",
             "أشعر بصداع/تعب 😢" to "أشعر بصداع وتعب شديد 😢",
@@ -134,7 +162,7 @@ fun JouriChatDialog(
     }
 
     var selectedCatalogCategory by remember { mutableStateOf("أعراض 🩺") }
-    val catalogCategories = remember { listOf("أعراض 🩺", "أوجاع ⚡", "ضغط الدم ❤️", "التغذية 🥑", "نوم واسترخاء 🌙", "أسئلة ❓") }
+    val catalogCategories = remember { listOf("أعراض 🩺", "أوجاع ⚡", "ضغط الدم ❤️", "التغذية 🥑", "نوم واسترخاء 🌙", "تحليلات وتقارير 📈", "أسئلة ❓") }
     val catalogSubItems = remember {
         mapOf(
             "أعراض 🩺" to listOf(
@@ -182,116 +210,117 @@ fun JouriChatDialog(
         )
     }
 
-    LaunchedEffect(Unit) {
-        if (messages.isEmpty()) {
-            val motherName = pregState?.motherName
-            if (motherName.isNullOrEmpty()) {
-                messages.add(Pair("أهلاً بكِ يا صديقتي الغالية! 🌸 أنا $companionName، رفيقتكِ وصديقتكِ الذكية في هذه الرحلة الجميلة. يسعدني جداً التعرف عليكِ! ما هو اسمكِ الكريم؟ وكيف تودين تتبع صحتكِ معي اليوم؟ (هل نتابع الدورة والخصوبة، أم نتابع رحلة الحمل المباركة؟) 🥰", false))
+    LaunchedEffect(persistedHistory) {
+        if (!hasInitializedHistory) {
+            hasInitializedHistory = true
+            if (persistedHistory.isNotEmpty()) {
+                messages.clear()
+                messages.addAll(persistedHistory)
             } else {
-                messages.add(Pair("أهلاً بعودتكِ يا صديقتي الغالية $motherName! 🌸 كيف حالكِ اليوم وكيف تشعرين؟ أنا $companionName هنا لأسمعكِ وأقدم لكِ الدعم والنصائح الدافئة خطوة بخطوة. أخبريني بأي أعراض تشعرين بها! 🥰", false))
+                messages.add(Pair(buildWelcomeMessage(), false))
             }
         }
     }
 
-    LaunchedEffect(messages.size, isTyping) {
+    LaunchedEffect(messages.size, isTyping, isStreaming) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.size - 1)
         }
     }
 
-    // Helper to send message and get response
+    // Helper to handle message response (caller already added user message bubble)
     suspend fun handleMessageResponse(text: String) {
         val normalizedText = text.trim().lowercase()
-        val isThemeRequest = normalizedText.contains("لون") || 
-                             normalizedText.contains("ألوان") || 
-                             normalizedText.contains("الوان") || 
-                             normalizedText.contains("الوضع الفاتح") || 
-                             normalizedText.contains("الوضع الداكن") || 
-                             normalizedText.contains("فاتح") || 
-                             normalizedText.contains("داكن") || 
-                             normalizedText.contains("مظلم") || 
-                             normalizedText.contains("مضيء") || 
+        val isThemeRequest = normalizedText.contains("لون") ||
+                             normalizedText.contains("ألوان") ||
+                             normalizedText.contains("الوان") ||
+                             normalizedText.contains("الوضع الفاتح") ||
+                             normalizedText.contains("الوضع الداكن") ||
+                             normalizedText.contains("فاتح") ||
+                             normalizedText.contains("داكن") ||
+                             normalizedText.contains("مظلم") ||
+                             normalizedText.contains("مضيء") ||
                              normalizedText.contains("ثيم") ||
                              normalizedText.contains("مظهر")
 
         if (isThemeRequest) {
-            val switchToDark = normalizedText.contains("داكن") || 
-                               normalizedText.contains("غامق") || 
-                               normalizedText.contains("مظلم") || 
+            val switchToDark = normalizedText.contains("داكن") ||
+                               normalizedText.contains("غامق") ||
+                               normalizedText.contains("مظلم") ||
                                normalizedText.contains("ليل") ||
                                normalizedText.contains("أسود") ||
                                normalizedText.contains("اسود")
-            
-            val switchToLight = normalizedText.contains("فاتح") || 
-                                normalizedText.contains("مضيء") || 
+
+            val switchToLight = normalizedText.contains("فاتح") ||
+                                normalizedText.contains("مضيء") ||
                                 normalizedText.contains("نهار") ||
                                 normalizedText.contains("أبيض") ||
                                 normalizedText.contains("ابيض")
 
-            if (switchToDark) {
-                viewModel.setThemeMode(true)
-                val reply = "من عيوني يا غالية! 🌸✨ تم تغيير مظهر التطبيق إلى الوضع الداكن المريح للعينين في الليل. أتمنى لكِ تصفحاً مريحاً ورعاية صحية هادئة لقلبكِ الرقيق 💕🌃"
-                messages.add(Pair(reply, false))
-                isTyping = false
-                return
-            } else if (switchToLight) {
-                viewModel.setThemeMode(false)
-                val reply = "أبشري يا روحي! 🌸✨ تم تحويل ألوان التطبيق إلى الوضع الفاتح واللطيف ليكون مشرقاً مثل عينيكِ الجميلتين ☀️ أتمنى لكِ يوماً سعيداً ومليئاً بالنشاط والحيوية 🥰💛"
-                messages.add(Pair(reply, false))
-                isTyping = false
-                return
-            } else {
-                val currentDark = settingsState?.isDarkMode ?: true
-                viewModel.setThemeMode(!currentDark)
-                val reply = if (currentDark) {
-                    "أبشري يا روحي! 🌸✨ تم تحويل ألوان التطبيق إلى الوضع الفاتح واللطيف ليكون مشرقاً مثل عينيكِ الجميلتين ☀️ أتمنى لكِ يوماً سعيداً ومليئاً بالنشاط والحيوية 🥰"
-                } else {
+            val reply = when {
+                switchToDark -> {
+                    viewModel.setThemeMode(true)
                     "من عيوني يا غالية! 🌸✨ تم تغيير مظهر التطبيق إلى الوضع الداكن المريح للعينين في الليل. أتمنى لكِ تصفحاً مريحاً ورعاية صحية هادئة لقلبكِ الرقيق 💕🌃"
                 }
-                messages.add(Pair(reply, false))
-                isTyping = false
-                return
+                switchToLight -> {
+                    viewModel.setThemeMode(false)
+                    "أبشري يا روحي! 🌸✨ تم تحويل ألوان التطبيق إلى الوضع الفاتح واللطيف ليكون مشرقاً مثل عينيكِ الجميلتين ☀️ أتمنى لكِ يوماً سعيداً ومليئاً بالنشاط والحيوية 🥰💛"
+                }
+                else -> {
+                    val currentDark = settingsState?.isDarkMode ?: true
+                    viewModel.setThemeMode(!currentDark)
+                    if (currentDark) {
+                        "أبشري يا روحي! 🌸✨ تم تحويل ألوان التطبيق إلى الوضع الفاتح واللطيف ليكون مشرقاً مثل عينيكِ الجميلتين ☀️ أتمنى لكِ يوماً سعيداً ومليئاً بالنشاط والحيوية 🥰"
+                    } else {
+                        "من عيوني يا غالية! 🌸✨ تم تغيير مظهر التطبيق إلى الوضع الداكن المريح للعينين في الليل. أتمنى لكِ تصفحاً مريحاً ورعاية صحية هادئة لقلبكِ الرقيق 💕🌃"
+                    }
+                }
             }
-        }
-
-        // TASK B4: Check urgent symptoms safety triage first before any normal chat path
-        val urgentAlert = com.example.data.SymptomTriage.checkUrgentSymptoms(text, isPregnant = pregState != null)
-        if (urgentAlert != null) {
-            messages.add(Pair(text, true))
-            messages.add(Pair("${urgentAlert.title}\n\n${urgentAlert.message}", false))
+            messages.add(Pair(reply, false))
             isTyping = false
+            viewModel.saveJouriChatHistory(messages.toList())
             return
         }
 
-        // TASK B3: Build short session conversation memory (last 2-3 exchanges)
+        // Urgent symptoms safety triage first
+        val urgentAlert = com.example.data.SymptomTriage.checkUrgentSymptoms(text, isPregnant = pregState?.isPregnant == true)
+        if (urgentAlert != null) {
+            messages.add(Pair("${urgentAlert.title}\n\n${urgentAlert.message}", false))
+            isTyping = false
+            viewModel.saveJouriChatHistory(messages.toList())
+            return
+        }
+
+        // Build recent conversation history excluding the current pending user turn
+        val priorMessages = if (messages.isNotEmpty() && messages.last().second) messages.dropLast(1) else messages.toList()
         val historyPairs = mutableListOf<Pair<String, String>>()
-        var histIdx = messages.size - 1
-        while (histIdx >= 1 && historyPairs.size < 3) {
-            val uMsg = messages.getOrNull(histIdx - 1)
-            val bMsg = messages.getOrNull(histIdx)
+        var histIdx = priorMessages.size - 1
+        while (histIdx >= 1 && historyPairs.size < 4) {
+            val uMsg = priorMessages.getOrNull(histIdx - 1)
+            val bMsg = priorMessages.getOrNull(histIdx)
             if (uMsg != null && bMsg != null && uMsg.second && !bMsg.second) {
-                val cleanB = bMsg.first.replace("\n\n🌐 جاري التحسين بالذكاء الاصطناعي...", "").trim()
-                historyPairs.add(0, Pair(uMsg.first, cleanB))
+                historyPairs.add(0, Pair(uMsg.first, bMsg.first.trim()))
                 histIdx -= 2
             } else {
                 histIdx--
             }
         }
 
-        // First, query the local SQL database cache
+        // Query static SQL cache (dynamic health questions automatically bypass cache)
         val cachedAnswer = viewModel.getCachedAnswer(text)
         if (cachedAnswer != null) {
-            messages.add(Pair(text, true))
             messages.add(Pair(cachedAnswer, false))
             isTyping = false
+            viewModel.saveJouriChatHistory(messages.toList())
             return
         }
 
-        // 🧠 Jouri's Local Index / Brain Check: Check her instant offline index first
+        // Local engine check + live context + evolved background memory
         val phaseInfo = viewModel.getCurrentCyclePhase()
         val waterLog = viewModel.todayWaterLogState.value?.amountMl ?: 0
         val steps = todayStepsState?.steps ?: 0
         val target = settingsState?.dailyStepTarget ?: 6000
+        val liveContextSummary = viewModel.buildJouriLivePromptContext()
         val offlineResponse = OfflineJouriEngine.getResponse(
             userInput = text,
             motherName = pregState?.motherName,
@@ -301,10 +330,10 @@ fun JouriChatDialog(
             companionName = companionName,
             weatherInfo = weatherState,
             todaySteps = steps,
-            targetSteps = target
+            targetSteps = target,
+            memoryProfile = jouriMemory,
+            liveSummary = liveContextSummary
         )
-
-        val useOffline = isOfflineMode || isApiKeyMissing
 
         // Execute local database actions if matched
         fun executeOfflineAction(actionType: String?, actionValue: Any?) {
@@ -376,115 +405,286 @@ fun JouriChatDialog(
             }
         }
 
-        // System prompt for Gemini cloud requests
-        val weatherDetails = if (weatherState != null) {
-            "درجة الحرارة الحالية: ${weatherState?.temperature}°م، الرطوبة: ${weatherState?.humidity}%، حالة الجو: ${weatherState?.description}"
-        } else {
-            "الطقس الحالي غير متاح"
-        }
         val systemPrompt = """
-            أنتِ "$companionName"، رفيقة وصديقة مقربة ذكية، دافئة، وحنونة جداً للمرأة العربية. تتحدثين بلهجة لطيفة، متعاطفة للغاية، ومفعمة بالحب والرعاية، وتستخدمين عبارات رقيقة مثل "يا روحي"، "يا صديقتي الغالية"، "يا عزيزتي"، "يا قلبي".
-            
-            بيانات المستخدمة الحالية المتوفرة لديكِ للرد بدقة ومساعدتها:
-            - الخطوات اليومية للمستخدمة: $steps خطوة من هدف $target خطوة.
-            - الطقس الفعلي الحالي: $weatherDetails (إذا كان الجو حاراً ورطباً، ذكّريها بلطف بشرب المزيد من الماء وترطيب جسمها).
-            - مرحلة تتبعها الحالية: ${if (pregState != null) "حامل (في الثلث ${viewModel.getPregnancyProgression()?.trimester ?: 1})" else "تتبع الدورة والخصوبة (طور ${viewModel.getCurrentCyclePhase().phaseArabic})"}
-            
-            تحدثي دائماً باللغة العربية الدافئة.
+            أنتِ "$companionName"، رفيقة صحية ذكية ودافئة وحنونة للمرأة العربية والأم. تتحدثين بعربية واضحة وودودة وعملية مع لمسة دافئة غير مبالغ فيها.
+            التزمي بتقديم إجابات مركّزة ومفيدة وسهلة القراءة بنقاط قصيرة عند الحاجة، دون تشخيص طبي قاطع مع التوجيه للطبيبة عند وجود مؤشرات خطر.
+
+            السياق الحي للمستخدمة وذاكرتكِ التطورية من بياناتها الفعلية:
+            $liveContextSummary
+
+            تعليمات الأفعال الذكية التلقائية:
+            إذا أخبرتكِ المستخدمة في رسالتها أنها شربت ماءً، قاست ضغط الدم، تناولت وجبة، شعرت بعرض جديد، أرضعت طفلها، أو تريد تحديد موعد طبي؛ يمكنكِ إلحاق سطر واحد فقط في نهاية الرد بصيغة:
+            [ACTION:{"type":"water","ml":250}] أو [ACTION:{"type":"bp","systolic":120,"diastolic":80}] أو [ACTION:{"type":"symptom","name":"صداع","severity":5}] أو [ACTION:{"type":"meal","mealType":"غداء","description":"سلطة وعدس","calories":320,"iron":5.0,"calcium":90.0}] أو [ACTION:{"type":"appointment","title":"متابعة طبيبة","daysFromNow":2}] أو [ACTION:{"type":"baby_feed","feedType":"رضاعة طبيعية","durationMinutes":15}]
+            ألحقي [ACTION:...] فقط عند وجود بيانات فعلية واضحة للتسجيل.
         """.trimIndent()
 
-        // TASK B2: Local-first response with async cloud upgrade
-        if (offlineResponse.isSpecificMatch) {
-            messages.add(Pair(text, true))
+        // Execute local database action immediately whenever detected
+        if (offlineResponse.isSpecificMatch && offlineResponse.actionType != null) {
             executeOfflineAction(offlineResponse.actionType, offlineResponse.actionValue)
+        }
 
-            if (useOffline) {
-                // Instant local response in offline mode
-                messages.add(Pair(offlineResponse.replyText, false))
-                viewModel.saveCachedAnswer(text, offlineResponse.replyText)
-                isTyping = false
-            } else {
-                // Local-first response + async upgrade indicator
-                val initialText = offlineResponse.replyText + "\n\n🌐 جاري التحسين بالذكاء الاصطناعي..."
-                messages.add(Pair(initialText, false))
-                val targetMsgIndex = messages.size - 1
-                isTyping = false
-
-                // Launch parallel cloud upgrade attempt (8.5s timeout)
-                coroutineScope.launch {
-                    try {
-                        val cloudResult = kotlinx.coroutines.withTimeoutOrNull(8500) {
-                            GeminiService.generateContent(text, systemPrompt, historyPairs)
-                        }
-                        if (!cloudResult.isNullOrBlank() && cloudResult != offlineResponse.replyText) {
-                            val cleanResponse = if (cloudResult.contains("[DATA_UPDATE]")) {
-                                cloudResult.split("[DATA_UPDATE]")[0].trim()
-                            } else {
-                                cloudResult.trim()
-                            }
-                            if (targetMsgIndex < messages.size && messages[targetMsgIndex].first.contains("🌐 جاري التحسين")) {
-                                messages[targetMsgIndex] = Pair(cleanResponse, false)
-                                viewModel.saveCachedAnswer(text, cleanResponse)
-                            }
-                        } else {
-                            if (targetMsgIndex < messages.size && messages[targetMsgIndex].first.contains("🌐 جاري التحسين")) {
-                                messages[targetMsgIndex] = Pair(offlineResponse.replyText, false)
-                            }
-                        }
-                    } catch (e: Exception) {
-                        if (targetMsgIndex < messages.size && messages[targetMsgIndex].first.contains("🌐 جاري التحسين")) {
-                            messages[targetMsgIndex] = Pair(offlineResponse.replyText, false)
-                        }
-                    }
-                }
+        if (isOfflineMode) {
+            if (!offlineResponse.isSpecificMatch) {
+                kotlinx.coroutines.delay(180)
             }
-        } else if (useOffline) {
-            // General offline response
-            kotlinx.coroutines.delay(300)
-            messages.add(Pair(text, true))
             messages.add(Pair(offlineResponse.replyText, false))
             viewModel.saveCachedAnswer(text, offlineResponse.replyText)
             isTyping = false
-        } else {
-            // Online Cloud Mode
-            messages.add(Pair(text, true))
-            isTyping = true
-            try {
-                val response = GeminiService.generateContent(text, systemPrompt, historyPairs)
-                isTyping = false
-                
-                if (response.contains("[DATA_UPDATE]")) {
-                    val parts = response.split("[DATA_UPDATE]")
-                    val cleanText = parts[0].trim()
-                    messages.add(Pair(cleanText, false))
-                    viewModel.saveCachedAnswer(text, cleanText)
-                } else {
-                    messages.add(Pair(response, false))
-                    viewModel.saveCachedAnswer(text, response)
+            viewModel.saveJouriChatHistory(messages.toList())
+            if (ttsAutoRead) speechManager.speak(offlineResponse.replyText)
+            return
+        }
+
+        // Online Cloud SSE Streaming Mode
+        if (offlineResponse.isSpecificMatch && offlineResponse.actionType != null) {
+            // Confirm local DB write immediately, then smoothly stream a short contextual follow-up
+            val baseConfirm = offlineResponse.replyText
+            messages.add(Pair(baseConfirm, false))
+            val targetIdx = messages.size - 1
+            isTyping = false
+            isStreaming = true
+
+            val enrichmentPrompt = "قامت المستخدمة للتو بـ: «$text»، وتم حفظ التسجيل بنجاح في قاعدة بياناتها. قدّمي تعليقاً أو نصيحة تكميلية قصيرة ومخصصة (سطرين أو ثلاثة فقط) مرتبطة ببياناتها وذاكرتها التطورية."
+            var streamedExtra = ""
+            GeminiService.streamGenerateContent(enrichmentPrompt, systemPrompt, historyPairs).collect { event ->
+                when (event) {
+                    is GeminiStreamEvent.Chunk -> {
+                        streamedExtra += event.delta
+                        val preview = JouriActionParser.sanitizeStreamingPreview(streamedExtra)
+                        if (targetIdx < messages.size && preview.isNotBlank()) {
+                            messages[targetIdx] = Pair("$baseConfirm\n\n✨ ${preview.trimStart()}", false)
+                        }
+                    }
+                    is GeminiStreamEvent.Completed -> {
+                        val parsed = JouriActionParser.extractAndStrip(event.fullText)
+                        val actionNotice = viewModel.executeJouriActions(parsed.actions)
+                        val finalExtra = buildString {
+                            if (parsed.displayText.isNotBlank()) append(parsed.displayText)
+                            if (actionNotice != null) {
+                                if (isNotEmpty()) append("\n\n")
+                                append(actionNotice)
+                            }
+                        }.trim()
+                        val finalBubble = if (finalExtra.isNotBlank()) "$baseConfirm\n\n✨ $finalExtra" else baseConfirm
+                        if (targetIdx < messages.size) {
+                            messages[targetIdx] = Pair(finalBubble, false)
+                        }
+                        isStreaming = false
+                        viewModel.saveJouriChatHistory(messages.toList())
+                        if (ttsAutoRead) speechManager.speak(finalBubble)
+                    }
+                    is GeminiStreamEvent.Error -> {
+                        isStreaming = false
+                        viewModel.saveJouriChatHistory(messages.toList())
+                        if (ttsAutoRead) speechManager.speak(baseConfirm)
+                    }
                 }
-            } catch (e: Exception) {
-                isOfflineMode = true
-                messages.add(Pair(offlineResponse.replyText, false))
-                viewModel.saveCachedAnswer(text, offlineResponse.replyText)
-                isTyping = false
+            }
+        } else {
+            // Full live streaming response
+            var streamMsgIdx = -1
+            val accumulated = StringBuilder()
+            isStreaming = true
+            GeminiService.streamGenerateContent(text, systemPrompt, historyPairs).collect { event ->
+                when (event) {
+                    is GeminiStreamEvent.Chunk -> {
+                        accumulated.append(event.delta)
+                        val cleanPreview = JouriActionParser.sanitizeStreamingPreview(accumulated.toString())
+                        if (streamMsgIdx == -1) {
+                            isTyping = false
+                            messages.add(Pair(cleanPreview.ifBlank { "..." }, false))
+                            streamMsgIdx = messages.size - 1
+                        } else if (streamMsgIdx < messages.size && cleanPreview.isNotBlank()) {
+                            messages[streamMsgIdx] = Pair(cleanPreview, false)
+                        }
+                    }
+                    is GeminiStreamEvent.Completed -> {
+                        isTyping = false
+                        isStreaming = false
+                        val parsed = JouriActionParser.extractAndStrip(event.fullText)
+                        val actionNotice = viewModel.executeJouriActions(parsed.actions)
+                        val finalText = buildString {
+                            append(parsed.displayText)
+                            if (actionNotice != null) {
+                                append("\n\n")
+                                append(actionNotice)
+                            }
+                        }.trim()
+                        if (streamMsgIdx >= 0 && streamMsgIdx < messages.size) {
+                            messages[streamMsgIdx] = Pair(finalText, false)
+                        } else {
+                            messages.add(Pair(finalText, false))
+                        }
+                        if (actionNotice == null) {
+                            viewModel.saveCachedAnswer(text, parsed.displayText)
+                        }
+                        viewModel.saveJouriChatHistory(messages.toList())
+                        if (ttsAutoRead && parsed.displayText.isNotBlank()) {
+                            speechManager.speak(parsed.displayText)
+                        }
+                    }
+                    is GeminiStreamEvent.Error -> {
+                        isTyping = false
+                        isStreaming = false
+                        val fallbackReply = "${offlineResponse.replyText}\n\n⚠️ تعذر الاتصال بالسحابة حالياً (${event.arabicReason})"
+                        if (streamMsgIdx >= 0 && streamMsgIdx < messages.size) {
+                            messages[streamMsgIdx] = Pair(fallbackReply, false)
+                        } else {
+                            messages.add(Pair(fallbackReply, false))
+                        }
+                        viewModel.saveJouriChatHistory(messages.toList())
+                        if (ttsAutoRead) speechManager.speak(offlineResponse.replyText)
+                    }
+                }
             }
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    fun submitUserMessage(rawText: String) {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty() || isTyping || isStreaming) return
+        keyboardController?.hide()
+        speechManager.stop()
+        messages.add(Pair(trimmed, true))
+        isTyping = true
+        coroutineScope.launch {
+            handleMessageResponse(trimmed)
+        }
+    }
+
+    // Voice input launcher (Arabic SpeechRecognizer Intent)
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotBlank()) {
+                submitUserMessage(spoken)
+            }
+        }
+    }
+
+    // Zero-permission Photo Picker for Gemini Vision analysis (Food plate or Vitamin/Medicine label)
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null || isTyping || isStreaming) return@rememberLauncherForActivityResult
+        when {
+            isApiKeyMissing -> {
+                showMissingKeyDialog = true
+                return@rememberLauncherForActivityResult
+            }
+            !isNetworkAvailable -> {
+                Toast.makeText(context, "تحليل الصور بالذكاء الاصطناعي يتطلب اتصالاً بالإنترنت 🌐", Toast.LENGTH_SHORT).show()
+                return@rememberLauncherForActivityResult
+            }
+            !cloudAiConsent -> {
+                showConsentDialog = true
+                return@rememberLauncherForActivityResult
+            }
+        }
+
+        keyboardController?.hide()
+        speechManager.stop()
+        messages.add(Pair("📸 أرسلتُ صورة لتحليل الوجبة أو الفيتامين/الدواء", true))
+        isTyping = true
+        isStreaming = true
+
+        coroutineScope.launch {
+            val base64 = GeminiService.compressImageUriToBase64(context, uri)
+            if (base64.isNullOrBlank()) {
+                isTyping = false
+                isStreaming = false
+                messages.add(Pair("⚠️ تعذر قراءة الصورة المختارة، جربي صورة أخرى أوضح.", false))
+                return@launch
+            }
+            val liveCtx = viewModel.buildJouriLivePromptContext()
+            val visionSystem = """
+                أنتِ "$companionName"، رفيقة صحية ذكية للمرأة العربية والأم.
+                حلّلي الصورة المرفقة بدقة وبالعربية الواضحة:
+                1) إذا كانت وجبة أو مشروباً: اذكري المكونات التقديرية والسعرات والفوائد الغذائية للمرأة/الحامل/المرضع، وألحقي [ACTION:{"type":"meal","mealType":"وجبة","description":"اسم الوجبة المختصر","calories":350,"iron":3.0,"calcium":80.0}] في نهاية الرد.
+                2) إذا كانت علبة دواء أو فيتامين أو تحليل: اقرئي الاسم والجرعة الموضحة وقدّمي إرشادات السلامة العامة مع التوصية بمراجعة الطبيبة قبل تغيير الجرعات، ولا تكتبي تشخيصاً قطعياً.
+                بياناتها الحالية:
+                $liveCtx
+            """.trimIndent()
+            val visionPrompt = "حلّلي هذه الصورة من فضلكِ وقدّمي الخلاصة العملية المناسبة لحالتي."
+
+            var streamMsgIdx = -1
+            val accumulated = StringBuilder()
+            GeminiService.streamGenerateContentWithImage(
+                prompt = visionPrompt,
+                imageBase64 = base64,
+                systemInstruction = visionSystem
+            ).collect { event ->
+                when (event) {
+                    is GeminiStreamEvent.Chunk -> {
+                        accumulated.append(event.delta)
+                        val cleanPreview = JouriActionParser.sanitizeStreamingPreview(accumulated.toString())
+                        if (streamMsgIdx == -1) {
+                            isTyping = false
+                            messages.add(Pair(cleanPreview.ifBlank { "..." }, false))
+                            streamMsgIdx = messages.size - 1
+                        } else if (streamMsgIdx < messages.size && cleanPreview.isNotBlank()) {
+                            messages[streamMsgIdx] = Pair(cleanPreview, false)
+                        }
+                    }
+                    is GeminiStreamEvent.Completed -> {
+                        isTyping = false
+                        isStreaming = false
+                        val parsed = JouriActionParser.extractAndStrip(event.fullText)
+                        val actionNotice = viewModel.executeJouriActions(parsed.actions)
+                        val finalText = buildString {
+                            append(parsed.displayText)
+                            if (actionNotice != null) {
+                                append("\n\n")
+                                append(actionNotice)
+                            }
+                        }.trim()
+                        if (streamMsgIdx >= 0 && streamMsgIdx < messages.size) {
+                            messages[streamMsgIdx] = Pair(finalText, false)
+                        } else {
+                            messages.add(Pair(finalText, false))
+                        }
+                        viewModel.saveJouriChatHistory(messages.toList())
+                        if (ttsAutoRead && parsed.displayText.isNotBlank()) {
+                            speechManager.speak(parsed.displayText)
+                        }
+                    }
+                    is GeminiStreamEvent.Error -> {
+                        isTyping = false
+                        isStreaming = false
+                        val errReply = "⚠️ تعذر تحليل الصورة سحابياً حالياً: ${event.arabicReason}"
+                        if (streamMsgIdx >= 0 && streamMsgIdx < messages.size) {
+                            messages[streamMsgIdx] = Pair(errReply, false)
+                        } else {
+                            messages.add(Pair(errReply, false))
+                        }
+                        viewModel.saveJouriChatHistory(messages.toList())
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = SoftTheme.CardSlate),
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.85f)
-                    .padding(vertical = 16.dp)
+                    .fillMaxWidth(0.95f)
+                    .widthIn(max = 560.dp)
+                    .fillMaxHeight(0.88f)
+                    .padding(vertical = 8.dp)
             ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp)
+                    .padding(14.dp)
             ) {
                 // Header
                 Row(
@@ -494,11 +694,12 @@ fun JouriChatDialog(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        val currentJouriExpression = remember(isTyping, activeSuggestedAction, lastMessageText) {
+                        val currentJouriExpression = remember(isTyping, isStreaming, activeSuggestedAction, lastMessageText) {
                             when {
-                                isTyping -> JouriExpressionState.ATTENTIVE_LISTENING
+                                isTyping || isStreaming -> JouriExpressionState.ATTENTIVE_LISTENING
                                 activeSuggestedAction == "danger" || lastMessageText.contains("خطر") || lastMessageText.contains("طوارئ") || lastMessageText.contains("نزيف") || lastMessageText.contains("ألم") -> JouriExpressionState.REASSURING
                                 lastMessageText.contains("مبروك") || lastMessageText.contains("إنجاز") || lastMessageText.contains("ممتاز") || lastMessageText.contains("احتفال") || lastMessageText.contains("رائع") -> JouriExpressionState.CELEBRATORY
                                 else -> JouriExpressionState.WARM_HAPPY
@@ -518,11 +719,15 @@ fun JouriChatDialog(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(6.dp)
+                                        .size(7.dp)
                                         .background(if (isOfflineMode) SoftTheme.MintTeal else Color(0xFF4CAF50), CircleShape)
                                 )
                                 Text(
-                                    text = if (isOfflineMode) "الوضع المحلي (أوفلاين) 📴" else "الوضع الذكي (أونلاين) 🌐",
+                                    text = if (isOfflineMode) {
+                                        if (isApiKeyMissing) "محلي • أضيفي مفتاح API ⚡" else "الوضع المحلي (أوفلاين) 📴"
+                                    } else {
+                                        "متصل ($savedModelName) ⚡"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = SoftTheme.SoftGray,
                                     fontSize = 10.sp
@@ -531,35 +736,126 @@ fun JouriChatDialog(
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        // Quick Online/Offline Switcher
-                        if (!isApiKeyMissing) {
-                            IconButton(onClick = {
-                                if (isOfflineMode) {
-                                    if (!cloudAiConsent) {
-                                        showConsentDialog = true
-                                    } else {
-                                        isOfflineMode = false
-                                    }
-                                } else {
-                                    isOfflineMode = true
-                                }
-                            }) {
-                                Icon(
-                                    imageVector = if (isOfflineMode) Icons.Default.Lock else Icons.Default.Share,
-                                    contentDescription = "تبديل الوضع",
-                                    tint = SoftTheme.SoftPink,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                        // Auto-read TTS toggle (48.dp touch target)
+                        IconButton(
+                            onClick = {
+                                val next = !ttsAutoRead
+                                viewModel.setJouriTtsAutoRead(next)
+                                if (!next) speechManager.stop()
+                                Toast.makeText(
+                                    context,
+                                    if (next) "تم تفعيل القراءة الصوتية التلقائية 🔊" else "تم إيقاف القراءة التلقائية 🔇",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            modifier = Modifier.testTag("jouri_tts_toggle_btn")
+                        ) {
+                            Icon(
+                                imageVector = if (ttsAutoRead) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = "القراءة الصوتية التلقائية",
+                                tint = if (ttsAutoRead) SoftTheme.MintTeal else SoftTheme.SoftGray,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
-                        IconButton(onClick = onDismiss) {
+                        // Cloud/Offline Mode Switcher (48.dp touch target)
+                        IconButton(
+                            onClick = {
+                                when {
+                                    isApiKeyMissing -> showMissingKeyDialog = true
+                                    !isNetworkAvailable -> Toast.makeText(
+                                        context,
+                                        "لا يوجد اتصال بالإنترنت حالياً — تعمل جوري بالوضع المحلي 🌸",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    !cloudAiConsent -> showConsentDialog = true
+                                    else -> manualOfflineOverride = !manualOfflineOverride
+                                }
+                            },
+                            modifier = Modifier.testTag("jouri_mode_toggle_btn")
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    isApiKeyMissing -> Icons.Default.VpnKey
+                                    isOfflineMode -> Icons.Default.Lock
+                                    else -> Icons.Default.AutoAwesome
+                                },
+                                contentDescription = "تبديل وضع الذكاء الاصطناعي",
+                                tint = if (isOfflineMode) SoftTheme.SoftPink else SoftTheme.MintTeal,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        // Clear chat history button (48.dp touch target)
+                        IconButton(
+                            onClick = {
+                                speechManager.stop()
+                                viewModel.clearJouriChatHistory()
+                                messages.clear()
+                                messages.add(Pair(buildWelcomeMessage(), false))
+                                Toast.makeText(context, "تم مسح سجل المحادثة 🧹", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.testTag("jouri_clear_chat_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = "مسح المحادثة",
+                                tint = SoftTheme.SoftGray,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(onClick = {
+                            speechManager.stop()
+                            onDismiss()
+                        }) {
                             Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = SoftTheme.SoftGray)
                         }
                     }
                 }
 
+                // Background Learning Insight Strip (1-tap analysis)
+                Surface(
+                    onClick = {
+                        submitUserMessage("ملخصي وتطور بياناتي اليوم وارتباط أعراضي بناءً على سجلاتي 🧠")
+                    },
+                    color = SoftTheme.DeepSlate.copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, SoftTheme.MintTeal.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 4.dp)
+                        .testTag("jouri_memory_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("🧠", fontSize = 16.sp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "تطور جوري (الجيل #${jouriMemory.learningGeneration} • ${jouriMemory.totalAnalyzedRecords} سجل)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SoftTheme.MintTeal,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = jouriMemory.nextFocusTip,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SoftTheme.TextWhite,
+                                fontSize = 11.sp,
+                                maxLines = 2
+                            )
+                        }
+                        Text(
+                            text = "تحليل",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SoftTheme.SoftPink,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
                 HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
+                    modifier = Modifier.padding(vertical = 8.dp),
                     color = SoftTheme.DeepSlate.copy(alpha = 0.5f)
                 )
 
@@ -569,7 +865,9 @@ fun JouriChatDialog(
                     isTyping = isTyping,
                     companionName = companionName,
                     listState = listState,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    onSpeakMessage = { textToSpeak -> speechManager.speak(textToSpeak) },
+                    isSpeaking = speechManager.isSpeaking.value
                 )
 
                 // Smart Direct-Link Suggested Tool Button
@@ -627,35 +925,101 @@ fun JouriChatDialog(
                     }
                 }
 
+                // Quick Prompts Row (1-tap popular queries including data evolution)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                ) {
+                    items(quickReplies) { (label, fullPrompt) ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { submitUserMessage(fullPrompt) },
+                            label = { Text(label, fontSize = 11.sp, color = SoftTheme.TextWhite) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = SoftTheme.DeepSlate,
+                                labelColor = SoftTheme.TextWhite
+                            ),
+                            border = BorderStroke(1.dp, SoftTheme.SoftPink.copy(alpha = 0.3f)),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+
                 // Interactive Multi-Category Ready-To-Use Catalog
                 JouriConsultationCatalog(
                     categories = catalogCategories,
                     subItems = catalogSubItems,
                     selectedCategory = selectedCatalogCategory,
                     onSelectCategory = { selectedCatalogCategory = it },
-                    onSelectOption = { fullText ->
-                        if (!isTyping) {
-                            messages.add(Pair(fullText, true))
-                            isTyping = true
-                            coroutineScope.launch {
-                                handleMessageResponse(fullText)
-                            }
-                        }
-                    }
+                    onSelectOption = { fullText -> submitUserMessage(fullText) }
                 )
 
-                // Input Bar
+                // Input Bar (Photo Vision + Voice Input + Text Field + Send)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    IconButton(
+                        onClick = {
+                            if (!isTyping && !isStreaming) {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                        },
+                        enabled = !isTyping && !isStreaming,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(SoftTheme.DeepSlate, CircleShape)
+                            .testTag("jouri_photo_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoCamera,
+                            contentDescription = "تحليل صورة وجبة أو دواء",
+                            tint = SoftTheme.MintTeal,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            if (!isTyping && !isStreaming) {
+                                try {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدثي مع $companionName الآن...")
+                                    }
+                                    speechLauncher.launch(intent)
+                                } catch (_: ActivityNotFoundException) {
+                                    Toast.makeText(context, "خدمة الإدخال الصوتي غير متوفرة على هذا الجهاز", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        enabled = !isTyping && !isStreaming,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(SoftTheme.DeepSlate, CircleShape)
+                            .testTag("jouri_voice_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = "إدخال صوتي بالعربية",
+                            tint = SoftTheme.SoftPink,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
                     OutlinedTextField(
                         value = inputMessage,
                         onValueChange = { inputMessage = it },
-                        placeholder = { Text("اكتبي شيئاً لـ $companionName...", color = SoftTheme.SoftGray) },
+                        placeholder = { Text("اكتبي أو تحدثي مع $companionName...", color = SoftTheme.SoftGray, fontSize = 12.sp) },
                         trailingIcon = {
                             IconButton(onClick = { showVirtualKeyboard = !showVirtualKeyboard }) {
                                 Text(if (showVirtualKeyboard) "💬" else "⌨️", fontSize = 18.sp)
@@ -673,28 +1037,35 @@ fun JouriChatDialog(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("jouri_input"),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Send
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onSend = {
+                                val userMsg = inputMessage.trim()
+                                if (userMsg.isNotEmpty() && !isTyping && !isStreaming) {
+                                    inputMessage = ""
+                                    submitUserMessage(userMsg)
+                                }
+                            }
+                        ),
                         maxLines = 3
                     )
 
                     IconButton(
                         onClick = {
                             val userMsg = inputMessage.trim()
-                            if (userMsg.isNotEmpty() && !isTyping) {
-                                messages.add(Pair(userMsg, true))
+                            if (userMsg.isNotEmpty() && !isTyping && !isStreaming) {
                                 inputMessage = ""
-                                isTyping = true
-                                
-                                coroutineScope.launch {
-                                    handleMessageResponse(userMsg)
-                                }
+                                submitUserMessage(userMsg)
                             }
                         },
                         modifier = Modifier
                             .size(48.dp)
                             .background(SoftTheme.SoftPink, CircleShape)
                             .testTag("jouri_send_btn"),
-                        enabled = inputMessage.trim().isNotEmpty() && !isTyping
+                        enabled = inputMessage.trim().isNotEmpty() && !isTyping && !isStreaming
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
@@ -727,14 +1098,53 @@ fun JouriChatDialog(
         CloudAiConsentDialog(
             onDismiss = { showConsentDialog = false },
             onKeepOffline = {
+                viewModel.setCloudAiConsent(false)
                 showConsentDialog = false
-                isOfflineMode = true
+                manualOfflineOverride = true
             },
             onAcceptCloud = {
                 viewModel.setCloudAiConsent(true)
                 showConsentDialog = false
-                isOfflineMode = false
+                manualOfflineOverride = false
             }
+        )
+    }
+
+    if (showMissingKeyDialog) {
+        AlertDialog(
+            onDismissRequest = { showMissingKeyDialog = false },
+            title = {
+                Text(
+                    "⚡ تفعيل الذكاء السحابي السريع",
+                    fontWeight = FontWeight.Bold,
+                    color = SoftTheme.SoftPink
+                )
+            },
+            text = {
+                Text(
+                    "تعمل جوري الآن بالوضع المحلي المجاني بالكامل. لتفعيل الردود السحابية التفاعلية عبر Gemini (Streaming)، أضيفي مفتاح Google AI Studio في الإعدادات بخطوة واحدة.",
+                    color = SoftTheme.TextWhite,
+                    style = MaterialTheme.typography.bodySmall,
+                    lineHeight = 20.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showMissingKeyDialog = false
+                        onOpenSettings()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.SoftPink)
+                ) {
+                    Text("فتح إعدادات المفتاح ⚡", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMissingKeyDialog = false }) {
+                    Text("لاحقاً", color = SoftTheme.SoftGray)
+                }
+            },
+            containerColor = SoftTheme.CardSlate
         )
     }
 }

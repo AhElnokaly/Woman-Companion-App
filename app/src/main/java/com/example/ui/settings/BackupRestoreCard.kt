@@ -21,6 +21,9 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.SoftTheme
 import com.example.util.BackupManager
 import com.example.viewmodel.WomanCompanionViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -43,17 +46,27 @@ fun BackupRestoreCard(
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var importPasswordInput by remember { mutableStateOf("") }
 
+    val coroutineScope = rememberCoroutineScope()
+    var isBusy by remember { mutableStateOf(false) }
+
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
-        if (uri != null && pendingExportPassword.isNotBlank()) {
-            val success = BackupManager.exportEncryptedBackup(context, uri, pendingExportPassword)
-            pendingExportPassword = ""
-            if (success) {
-                viewModel.markBackupExported()
-                Toast.makeText(context, "تم تصدير النسخة الاحتياطية المشفرة بنجاح! 🔒📦", Toast.LENGTH_LONG).show()
-            } else {
-                Toast.makeText(context, "فشل تصدير النسخة الاحتياطية.", Toast.LENGTH_SHORT).show()
+        val password = pendingExportPassword
+        pendingExportPassword = ""
+        if (uri != null && password.isNotBlank()) {
+            isBusy = true
+            coroutineScope.launch {
+                val success = withContext(Dispatchers.IO) {
+                    BackupManager.exportEncryptedBackup(context, uri, password)
+                }
+                isBusy = false
+                if (success) {
+                    viewModel.markBackupExported()
+                    Toast.makeText(context, "تم تصدير النسخة الاحتياطية المشفرة بنجاح! 🔒📦", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(context, "فشل تصدير النسخة الاحتياطية.", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -92,6 +105,25 @@ fun BackupRestoreCard(
                 }
             }
 
+            if (isBusy) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        color = SoftTheme.MintTeal,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "جارٍ معالجة النسخة الاحتياطية بأمان...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SoftTheme.SoftGray
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -101,16 +133,21 @@ fun BackupRestoreCard(
                         exportPasswordInput = ""
                         showExportPasswordDialog = true
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.SoftPink),
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SoftTheme.SoftPink,
+                        contentColor = androidx.compose.ui.graphics.Color.White
+                    ),
                     modifier = Modifier.weight(1f).testTag("export_backup_btn")
                 ) {
-                    Text("تصدير مشفر 🔒📤", fontSize = 13.sp)
+                    Text("تصدير مشفر 🔒📤", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(
                     onClick = {
                         importLauncher.launch(arrayOf("*/*", "application/octet-stream"))
                     },
+                    enabled = !isBusy,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = SoftTheme.MintTeal),
                     border = BorderStroke(1.dp, SoftTheme.MintTeal),
                     modifier = Modifier.weight(1f).testTag("import_backup_btn")
@@ -205,16 +242,23 @@ fun BackupRestoreCard(
                 Button(
                     onClick = {
                         val uri = pendingImportUri
+                        val password = importPasswordInput
                         showImportPasswordDialog = false
-                        if (uri != null && importPasswordInput.isNotBlank()) {
-                            val (isValid, tempFile) = BackupManager.validateBackupFile(context, uri, importPasswordInput)
-                            if (isValid && tempFile != null) {
-                                pendingImportFile = tempFile
-                                importErrorMessage = null
-                                showConfirmImportDialog = true
-                            } else {
-                                importErrorMessage = "عفواً، كلمة السر غير صحيحة أو ملف النسخة غير صالح."
-                                Toast.makeText(context, "فشل فك تشفير النسخة الاحتياطية.", Toast.LENGTH_LONG).show()
+                        if (uri != null && password.isNotBlank()) {
+                            isBusy = true
+                            coroutineScope.launch {
+                                val (isValid, tempFile) = withContext(Dispatchers.IO) {
+                                    BackupManager.validateBackupFile(context, uri, password)
+                                }
+                                isBusy = false
+                                if (isValid && tempFile != null) {
+                                    pendingImportFile = tempFile
+                                    importErrorMessage = null
+                                    showConfirmImportDialog = true
+                                } else {
+                                    importErrorMessage = "عفواً، كلمة السر غير صحيحة أو ملف النسخة غير صالح."
+                                    Toast.makeText(context, "فشل فك تشفير النسخة الاحتياطية.", Toast.LENGTH_LONG).show()
+                                }
                             }
                         }
                     },
@@ -251,14 +295,21 @@ fun BackupRestoreCard(
                 Button(
                     onClick = {
                         val file = pendingImportFile
+                        pendingImportFile = null
                         showConfirmImportDialog = false
                         if (file != null) {
-                            val success = BackupManager.restoreBackupFile(context, file)
-                            if (success) {
-                                Toast.makeText(context, "تمت استعادة البيانات بنجاح! يتم إعادة تحميل التطبيق...", Toast.LENGTH_LONG).show()
-                                (context as? android.app.Activity)?.recreate()
-                            } else {
-                                Toast.makeText(context, "حدث خطأ أثناء استعادة الملف.", Toast.LENGTH_SHORT).show()
+                            isBusy = true
+                            coroutineScope.launch {
+                                val success = withContext(Dispatchers.IO) {
+                                    BackupManager.restoreBackupFile(context, file)
+                                }
+                                isBusy = false
+                                if (success) {
+                                    Toast.makeText(context, "تمت استعادة البيانات بنجاح! يتم إعادة تحميل التطبيق...", Toast.LENGTH_LONG).show()
+                                    (context as? android.app.Activity)?.recreate()
+                                } else {
+                                    Toast.makeText(context, "حدث خطأ أثناء استعادة الملف.", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     },

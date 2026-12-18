@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -30,6 +31,7 @@ import com.example.viewmodel.WomanCompanionViewModel
 fun StepPedometerDashboard(
     viewModel: WomanCompanionViewModel
 ) {
+    val context = LocalContext.current
     val todayStepsState by viewModel.todayStepLogState.collectAsStateWithLifecycle()
     val allStepLogs by viewModel.allStepLogsState.collectAsStateWithLifecycle()
     val settingsState by viewModel.appLockSettingsState.collectAsStateWithLifecycle()
@@ -450,6 +452,16 @@ fun StepPedometerDashboard(
                     ) {
                         Text("+500 خطوة 🏃‍♀️", color = SoftTheme.MintTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
+                }
+
+                OutlinedButton(
+                    onClick = { viewModel.resetTodaySteps(context) },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF7B7B)),
+                    border = BorderStroke(1.dp, Color(0xFFFF7B7B).copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("إعادة تصفير خطوات اليوم لتبدأ من الصفر 🔄", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

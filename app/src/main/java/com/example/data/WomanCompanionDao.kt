@@ -22,8 +22,21 @@ interface WomanCompanionDao {
     @Query("UPDATE pregnancy SET isActive = 0")
     suspend fun deactivateAllPregnancies()
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertOrUpdatePregnancy(pregnancy: PregnancyEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPregnancyRaw(pregnancy: PregnancyEntity): Long
+
+    @Update
+    suspend fun updatePregnancyRaw(pregnancy: PregnancyEntity): Int
+
+    @Transaction
+    suspend fun insertOrUpdatePregnancy(pregnancy: PregnancyEntity): Long {
+        return if (pregnancy.id > 0) {
+            val updated = updatePregnancyRaw(pregnancy)
+            if (updated > 0) pregnancy.id.toLong() else insertPregnancyRaw(pregnancy)
+        } else {
+            insertPregnancyRaw(pregnancy)
+        }
+    }
 
     @Query("DELETE FROM pregnancy WHERE isActive = 1")
     suspend fun deletePregnancy()
@@ -80,8 +93,21 @@ interface WomanCompanionDao {
     @Query("UPDATE medications SET remainingQuantity = CASE WHEN remainingQuantity > 0 THEN remainingQuantity - 1 ELSE 0 END WHERE id = :medId")
     suspend fun decrementMedicationQuantity(medId: Int)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertMedication(medication: MedicationLog): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertMedicationRaw(medication: MedicationLog): Long
+
+    @Update
+    suspend fun updateMedicationRaw(medication: MedicationLog): Int
+
+    @Transaction
+    suspend fun insertMedication(medication: MedicationLog): Long {
+        return if (medication.id > 0) {
+            val updated = updateMedicationRaw(medication)
+            if (updated > 0) medication.id.toLong() else insertMedicationRaw(medication)
+        } else {
+            insertMedicationRaw(medication)
+        }
+    }
 
     @Delete
     suspend fun deleteMedication(medication: MedicationLog)
@@ -362,6 +388,9 @@ interface WomanCompanionDao {
     @Delete
     suspend fun deleteContraceptiveMethod(method: ContraceptiveMethod)
 
+    @Query("DELETE FROM contraceptive_methods")
+    suspend fun clearContraceptiveMethods()
+
     // --- تتبع وزن الأم أثناء الحمل (Maternal Weight Tracker) ---
     @Query("SELECT * FROM maternal_weight_logs ORDER BY pregnancyWeek ASC")
     fun getAllMaternalWeightLogsFlow(): Flow<List<MaternalWeightLog>>
@@ -377,4 +406,78 @@ interface WomanCompanionDao {
 
     @Query("DELETE FROM maternal_weight_logs")
     suspend fun clearMaternalWeightLogs()
+
+    // --- رعاية الطفل بعد الولادة ودفتر التطعيمات المصري (Baby Profiles, Vaccinations, Growth & Daily Care) ---
+    @Query("SELECT * FROM baby_profiles ORDER BY isActive DESC, birthDateMillis DESC, id DESC")
+    fun getAllBabyProfilesFlow(): Flow<List<BabyProfileEntity>>
+
+    @Query("SELECT * FROM baby_profiles WHERE isActive = 1 ORDER BY id DESC LIMIT 1")
+    fun getActiveBabyProfileFlow(): Flow<BabyProfileEntity?>
+
+    @Query("SELECT * FROM baby_profiles WHERE isActive = 1 ORDER BY id DESC LIMIT 1")
+    suspend fun getActiveBabyProfile(): BabyProfileEntity?
+
+    @Query("UPDATE baby_profiles SET isActive = 0")
+    suspend fun deactivateAllBabies()
+
+    @Query("UPDATE baby_profiles SET isActive = CASE WHEN id = :babyId THEN 1 ELSE 0 END")
+    suspend fun setActiveBaby(babyId: Int)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertBabyProfileRaw(baby: BabyProfileEntity): Long
+
+    @Update
+    suspend fun updateBabyProfileRaw(baby: BabyProfileEntity): Int
+
+    @Transaction
+    suspend fun insertOrUpdateBabyProfile(baby: BabyProfileEntity): Long {
+        return if (baby.id > 0) {
+            val updated = updateBabyProfileRaw(baby)
+            if (updated > 0) baby.id.toLong() else insertBabyProfileRaw(baby)
+        } else {
+            insertBabyProfileRaw(baby)
+        }
+    }
+
+    @Delete
+    suspend fun deleteBabyProfile(baby: BabyProfileEntity)
+
+    @Query("DELETE FROM baby_profiles")
+    suspend fun clearBabyProfiles()
+
+    // --- التطعيمات (Baby Vaccinations) ---
+    @Query("SELECT * FROM baby_vaccinations ORDER BY id ASC")
+    fun getAllBabyVaccinationsFlow(): Flow<List<BabyVaccinationRecord>>
+
+    @Query("SELECT * FROM baby_vaccinations WHERE babyId = :babyId")
+    fun getVaccinationsForBabyFlow(babyId: Int): Flow<List<BabyVaccinationRecord>>
+
+    @Query("SELECT * FROM baby_vaccinations WHERE babyId = :babyId AND vaccineCode = :vaccineCode LIMIT 1")
+    suspend fun getVaccinationRecord(babyId: Int, vaccineCode: String): BabyVaccinationRecord?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOrUpdateBabyVaccination(record: BabyVaccinationRecord): Long
+
+    @Delete
+    suspend fun deleteBabyVaccination(record: BabyVaccinationRecord)
+
+    // --- نمو الطفل (Baby Growth Logs) ---
+    @Query("SELECT * FROM baby_growth_logs ORDER BY dateMillis ASC")
+    fun getAllBabyGrowthLogsFlow(): Flow<List<BabyGrowthLog>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBabyGrowthLog(log: BabyGrowthLog): Long
+
+    @Delete
+    suspend fun deleteBabyGrowthLog(log: BabyGrowthLog)
+
+    // --- الروتين اليومي للطفل (Baby Daily Care Logs) ---
+    @Query("SELECT * FROM baby_daily_care_logs ORDER BY timestamp DESC")
+    fun getAllBabyDailyCareLogsFlow(): Flow<List<BabyDailyCareLog>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBabyDailyCareLog(log: BabyDailyCareLog): Long
+
+    @Delete
+    suspend fun deleteBabyDailyCareLog(log: BabyDailyCareLog)
 }

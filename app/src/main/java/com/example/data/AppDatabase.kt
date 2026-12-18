@@ -121,7 +121,67 @@ val MIGRATION_17_18 = object : Migration(17, 18) {
     }
 }
 
-// Version 18 ships with explicit MIGRATION_17_18.
+val MIGRATION_18_19 = object : Migration(18, 19) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `baby_profiles` (" +
+            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`pregnancyId` INTEGER, " +
+            "`name` TEXT NOT NULL, " +
+            "`gender` TEXT NOT NULL, " +
+            "`birthDateMillis` INTEGER NOT NULL, " +
+            "`birthWeightKg` REAL, " +
+            "`birthLengthCm` REAL, " +
+            "`birthHeadCircumferenceCm` REAL, " +
+            "`deliveryMethod` TEXT, " +
+            "`isActive` INTEGER NOT NULL, " +
+            "`createdAt` INTEGER NOT NULL)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `baby_vaccinations` (" +
+            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`babyId` INTEGER NOT NULL, " +
+            "`vaccineCode` TEXT NOT NULL, " +
+            "`isTaken` INTEGER NOT NULL, " +
+            "`takenDateMillis` INTEGER, " +
+            "`healthUnitName` TEXT, " +
+            "`sideEffectsNotes` TEXT, " +
+            "`reminderEnabled` INTEGER NOT NULL, " +
+            "FOREIGN KEY(`babyId`) REFERENCES `baby_profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_baby_vaccinations_babyId` ON `baby_vaccinations` (`babyId`)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_baby_vaccinations_babyId_vaccineCode` ON `baby_vaccinations` (`babyId`, `vaccineCode`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `baby_growth_logs` (" +
+            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`babyId` INTEGER NOT NULL, " +
+            "`dateMillis` INTEGER NOT NULL, " +
+            "`weightKg` REAL, " +
+            "`lengthCm` REAL, " +
+            "`headCircumferenceCm` REAL, " +
+            "`notes` TEXT, " +
+            "FOREIGN KEY(`babyId`) REFERENCES `baby_profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_baby_growth_logs_babyId` ON `baby_growth_logs` (`babyId`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `baby_daily_care_logs` (" +
+            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`babyId` INTEGER NOT NULL, " +
+            "`timestamp` INTEGER NOT NULL, " +
+            "`careType` TEXT NOT NULL, " +
+            "`durationMinutes` INTEGER, " +
+            "`amountMl` INTEGER, " +
+            "`side` TEXT, " +
+            "`notes` TEXT, " +
+            "FOREIGN KEY(`babyId`) REFERENCES `baby_profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_baby_daily_care_logs_babyId` ON `baby_daily_care_logs` (`babyId`)")
+    }
+}
+
+// Version 19 ships with explicit MIGRATION_18_19 for baby profiles, Egyptian vaccinations, growth & daily care.
 @Database(
     entities = [
         PregnancyEntity::class,
@@ -148,9 +208,13 @@ val MIGRATION_17_18 = object : Migration(17, 18) {
         MaonatyHouseholdTask::class,
         FetalGrowthLog::class,
         ContraceptiveMethod::class,
-        MaternalWeightLog::class
+        MaternalWeightLog::class,
+        BabyProfileEntity::class,
+        BabyVaccinationRecord::class,
+        BabyGrowthLog::class,
+        BabyDailyCareLog::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -205,7 +269,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "woman_companion_database"
                 )
                 .openHelperFactory(factory)
-                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
+                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
                         super.onOpen(db)

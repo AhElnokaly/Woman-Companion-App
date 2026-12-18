@@ -195,17 +195,25 @@ fun BabyInfoDialog(
 @Composable
 fun DeliveryDialog(
     onConfirmDelivery: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialBabyName: String = "",
+    initialBabyGender: String = "غير محدد",
+    onConfirmDeliveryWithBaby: ((birthMethod: String, babyName: String, babyGender: String, birthDateMillis: Long) -> Unit)? = null
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var babyName by remember { mutableStateOf(initialBabyName) }
+    var babyGender by remember { mutableStateOf(initialBabyGender) }
+    var birthDateMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+
     Dialog(onDismissRequest = onDismiss) {
         Card(
             colors = CardDefaults.cardColors(containerColor = SoftTheme.CardSlate),
             shape = RoundedCornerShape(24.dp),
-            modifier = Modifier.fillMaxWidth().padding(16.dp)
+            modifier = Modifier.fillMaxWidth().padding(12.dp)
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -216,12 +224,82 @@ fun DeliveryDialog(
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "ألف الحمد لله على سلامتكِ وسلامة مولودكِ الحبيب، جعله الله ذريّة صالحة بارّة قرّة لعينيكِ.\n\nكيف كانت ولادتكِ الميمونة لكي يقدم لكِ رفيقكِ جوري أهم إرشادات التعافي والنفاس المخصصة لكِ؟",
+                    text = "ألف الحمد لله على سلامتكِ وسلامة مولودكِ! سيظهر لكِ الآن تبويب \"طفلي\" في الشريط السفلي بجدول التطعيمات المصري ومتابعة النمو.",
                     style = MaterialTheme.typography.bodySmall,
                     color = SoftTheme.SoftGray,
                     textAlign = TextAlign.Center,
                     lineHeight = 18.sp
                 )
+
+                if (onConfirmDeliveryWithBaby != null) {
+                    OutlinedTextField(
+                        value = babyName,
+                        onValueChange = { babyName = it },
+                        label = { Text("اسم المولود (اختياري)") },
+                        placeholder = { Text("مثال: يوسف أو مريم") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        listOf("ولد" to "ولد 👦", "بنت" to "بنت 👧").forEach { (gVal, gLabel) ->
+                            val selected = babyGender == gVal
+                            OutlinedButton(
+                                onClick = { babyGender = gVal },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (selected) SoftTheme.EmeraldPrimary.copy(alpha = 0.25f) else Color.Transparent
+                                ),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = gLabel,
+                                    color = if (selected) SoftTheme.MintTeal else SoftTheme.TextWhite,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val cal = java.util.Calendar.getInstance().apply { timeInMillis = birthDateMillis }
+                            android.app.DatePickerDialog(
+                                context,
+                                { _, y, m, d ->
+                                    val picked = java.util.Calendar.getInstance().apply {
+                                        set(java.util.Calendar.YEAR, y)
+                                        set(java.util.Calendar.MONTH, m)
+                                        set(java.util.Calendar.DAY_OF_MONTH, d)
+                                        set(java.util.Calendar.HOUR_OF_DAY, 0)
+                                        set(java.util.Calendar.MINUTE, 0)
+                                        set(java.util.Calendar.SECOND, 0)
+                                        set(java.util.Calendar.MILLISECOND, 0)
+                                    }
+                                    birthDateMillis = picked.timeInMillis
+                                },
+                                cal.get(java.util.Calendar.YEAR),
+                                cal.get(java.util.Calendar.MONTH),
+                                cal.get(java.util.Calendar.DAY_OF_MONTH)
+                            ).apply {
+                                datePicker.maxDate = System.currentTimeMillis()
+                            }.show()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = "تاريخ الميلاد: ${com.example.ui.formatGregorianDate(birthDateMillis)}",
+                            color = SoftTheme.TextWhite,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -229,11 +307,15 @@ fun DeliveryDialog(
                 ) {
                     Button(
                         onClick = {
-                            onConfirmDelivery("طبيعي")
+                            if (onConfirmDeliveryWithBaby != null) {
+                                onConfirmDeliveryWithBaby("طبيعي", babyName, babyGender, birthDateMillis)
+                            } else {
+                                onConfirmDelivery("طبيعي")
+                            }
                             onDismiss()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.SoftPink),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("ولادة طبيعية 🌸", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
@@ -241,11 +323,15 @@ fun DeliveryDialog(
 
                     Button(
                         onClick = {
-                            onConfirmDelivery("قيصري")
+                            if (onConfirmDeliveryWithBaby != null) {
+                                onConfirmDeliveryWithBaby("قيصري", babyName, babyGender, birthDateMillis)
+                            } else {
+                                onConfirmDelivery("قيصري")
+                            }
                             onDismiss()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.DeepSlate),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("ولادة قيصرية 🏥", color = SoftTheme.SoftPink, fontWeight = FontWeight.Bold, fontSize = 11.sp)
@@ -259,11 +345,17 @@ fun DeliveryDialog(
 @Composable
 fun DeliveryRecordDialog(
     onConfirm: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialBabyName: String = "",
+    initialBabyGender: String = "غير محدد",
+    onConfirmWithBaby: ((birthMethod: String, babyName: String, babyGender: String, birthDateMillis: Long) -> Unit)? = null
 ) {
     DeliveryDialog(
         onConfirmDelivery = onConfirm,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        initialBabyName = initialBabyName,
+        initialBabyGender = initialBabyGender,
+        onConfirmDeliveryWithBaby = onConfirmWithBaby
     )
 }
 

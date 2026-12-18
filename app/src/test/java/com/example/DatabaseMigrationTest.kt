@@ -8,6 +8,7 @@ import com.example.data.AppDatabase
 import com.example.data.MIGRATION_14_15
 import com.example.data.MIGRATION_15_16
 import com.example.data.MIGRATION_16_17
+import com.example.data.MIGRATION_18_19
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -152,6 +153,49 @@ class DatabaseMigrationTest {
         assertTrue(cursor.isNull(cursor.getColumnIndexOrThrow("endDate")))
         assertEquals("حبة يوميا", cursor.getString(cursor.getColumnIndexOrThrow("notes")))
         cursor.close()
+
+        db.close()
+    }
+
+    @Test
+    fun testMigration18To19() {
+        val testDbName = "migration-test-18-19"
+        var db = helper.createDatabase(testDbName, 18).apply {
+            execSQL(
+                "INSERT INTO pregnancy (id, lastPeriodDate, dueDate, motherName, isPregnant, hasHighBp, hasLowBp, hasDiabetes, isOnboardingCompleted, isDelivered, isActive) " +
+                "VALUES (1, 1750000000000, 1774000000000, 'Salma', 0, 0, 0, 0, 1, 1, 1)"
+            )
+            close()
+        }
+
+        db = helper.runMigrationsAndValidate(testDbName, 19, true, MIGRATION_18_19)
+
+        db.execSQL(
+            "INSERT INTO baby_profiles (id, pregnancyId, name, gender, birthDateMillis, birthWeightKg, birthLengthCm, birthHeadCircumferenceCm, deliveryMethod, isActive, createdAt) " +
+            "VALUES (1, 1, 'آدم', 'ولد', 1774000000000, 3.3, 50.0, 34.5, 'طبيعي', 1, 1774000000000)"
+        )
+        db.execSQL(
+            "INSERT INTO baby_vaccinations (id, babyId, vaccineCode, isTaken, takenDateMillis, healthUnitName, sideEffectsNotes, reminderEnabled) " +
+            "VALUES (1, 1, 'EG_BIRTH_HEPB', 1, 1774000000000, 'مكتب صحة الدقي', NULL, 1)"
+        )
+        db.execSQL(
+            "INSERT INTO baby_growth_logs (id, babyId, dateMillis, weightKg, lengthCm, headCircumferenceCm, notes) " +
+            "VALUES (1, 1, 1774000000000, 3.3, 50.0, 34.5, 'قياسات الولادة')"
+        )
+        db.execSQL(
+            "INSERT INTO baby_daily_care_logs (id, babyId, timestamp, careType, durationMinutes, amountMl, side, notes) " +
+            "VALUES (1, 1, 1774000000000, 'FEED_BREAST', 15, NULL, 'يمين', NULL)"
+        )
+
+        val babyCursor = db.query("SELECT * FROM baby_profiles WHERE id = 1")
+        assertTrue(babyCursor.moveToFirst())
+        assertEquals("آدم", babyCursor.getString(babyCursor.getColumnIndexOrThrow("name")))
+        babyCursor.close()
+
+        val vaxCursor = db.query("SELECT * FROM baby_vaccinations WHERE babyId = 1")
+        assertTrue(vaxCursor.moveToFirst())
+        assertEquals("EG_BIRTH_HEPB", vaxCursor.getString(vaxCursor.getColumnIndexOrThrow("vaccineCode")))
+        vaxCursor.close()
 
         db.close()
     }

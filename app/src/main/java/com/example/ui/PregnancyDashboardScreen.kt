@@ -130,7 +130,9 @@ fun PregnancyDashboardScreen(
     viewModel: WomanCompanionViewModel,
     onNavigateToSettings: () -> Unit,
     onOpenJouriChat: () -> Unit = {},
-    onNavigateToTab: (Int) -> Unit = {}
+    onNavigateToTab: (Int) -> Unit = {},
+    hasUnreadNotifications: Boolean = false,
+    onOpenNotifications: () -> Unit = onNavigateToSettings
 ) {
     val pregState by viewModel.pregnancyState.collectAsStateWithLifecycle()
     val progression = viewModel.getPregnancyProgression()
@@ -151,9 +153,11 @@ fun PregnancyDashboardScreen(
     val allNutritionLogs by viewModel.allNutritionLogsState.collectAsStateWithLifecycle()
     val allSleepLogs by viewModel.allSleepLogsState.collectAsStateWithLifecycle()
     val adherenceLogs by viewModel.allMedicationAdherenceLogsState.collectAsStateWithLifecycle()
+    val babyProfiles by viewModel.allBabyProfilesState.collectAsStateWithLifecycle()
     
     val activeStart by viewModel.currentKickSessionStart.collectAsStateWithLifecycle()
     val currentCount by viewModel.currentKickCount.collectAsStateWithLifecycle()
+    var showQuickAddBabyDialog by remember { mutableStateOf(false) }
 
     var showSetupDialog by remember { mutableStateOf(false) }
     var showScoreBreakdownDialog by remember { mutableStateOf(false) }
@@ -171,7 +175,23 @@ fun PregnancyDashboardScreen(
 
     var selectedFilterTab by rememberSaveable { mutableIntStateOf(0) } // 0: الكل, 1: صحتي ويومي, 2: طفلي وحملي
 
-    val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    val todayStartMillis by viewModel.todayStartMillisState.collectAsStateWithLifecycle()
+    var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                viewModel.refreshDayTick()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(todayStartMillis) {
+        currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    }
+
     val contextualSubtitle = remember(currentHour, pregState?.isPregnant) {
         if (pregState?.isPregnant == true) {
             when (currentHour) {
@@ -198,16 +218,6 @@ fun PregnancyDashboardScreen(
     val showSecMeds = remember(dashPrefs, layoutRefreshKey) { dashPrefs.getBoolean("sec_meds", true) }
     val showSecVitals = remember(dashPrefs, layoutRefreshKey) { dashPrefs.getBoolean("sec_vitals", true) }
     val showSecExplore = remember(dashPrefs, layoutRefreshKey) { dashPrefs.getBoolean("sec_explore", true) }
-
-    // --- Dynamic Daily Goal Progress Calculations (مرتبط مباشرة ببيانات اليوم الحقيقية) ---
-    val todayStartMillis = remember {
-        Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-    }
 
     val todayWaterMl = remember(allWaterLogs, todayStartMillis) {
         allWaterLogs.filter { it.date >= todayStartMillis }.sumOf { it.amountMl }
@@ -289,9 +299,10 @@ fun PregnancyDashboardScreen(
             com.example.ui.dashboard.ModernHealthHeader(
                 userName = pregState?.motherName,
                 onAvatarClick = { showEditProfileDialog = true },
-                onNotificationsClick = onNavigateToSettings,
+                onNotificationsClick = onOpenNotifications,
+                onSettingsClick = onNavigateToSettings,
                 onToggleTheme = { viewModel.toggleDarkMode() },
-                hasUnreadNotifications = true
+                hasUnreadNotifications = hasUnreadNotifications
             )
         }
 
@@ -710,11 +721,68 @@ fun PregnancyDashboardScreen(
                         }
                     }
                 }
+
+                // --- كارت دفتر التطعيمات ورعاية الطفل للأمهات ---
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = SoftTheme.CardBg),
+                        border = BorderStroke(1.dp, SoftTheme.EmeraldPrimary.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = if (babyProfiles.isEmpty()) "لديكِ طفل؟ فعّلي دفتر التطعيمات 👶💉" else "دفتر التطعيمات ونمو طفلي 👶💉",
+                                    color = SoftTheme.TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    text = if (babyProfiles.isEmpty()) {
+                                        "أضيفي تاريخ ميلاد طفلكِ ليظهر لكِ تبويب \"طفلي\" بمواعيد التطعيمات المصرية ونصائح اللبس حسب الجو."
+                                    } else {
+                                        "تابعي مواعيد التطعيمات المصرية والوزن ونصائح اللبس من تبويب \"طفلي\" في الشريط السفلي."
+                                    },
+                                    color = SoftTheme.TextSecondaryMuted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Button(
+                                onClick = {
+                                    if (babyProfiles.isEmpty()) {
+                                        showQuickAddBabyDialog = true
+                                    } else {
+                                        onNavigateToTab(5)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.EmeraldPrimary),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    text = if (babyProfiles.isEmpty()) "إضافة طفل" else "فتح طفلي",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
             }
         } else if (pregState?.isDelivered == true) {
             // +++ أضيف بناءً على طلبك لتقديم نصائح ودعم فترة النفاس والتعافي +++
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     PostpartumRecoveryCard(
                         pregState = pregState,
                         viewModel = viewModel,
@@ -722,9 +790,25 @@ fun PregnancyDashboardScreen(
                     )
 
                     Button(
+                        onClick = { onNavigateToTab(5) },
+                        colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.EmeraldPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_baby_care_tab_button"),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(Icons.Default.ChildCare, contentDescription = null, tint = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("دفتر التطعيمات المصري ورعاية طفلي 👶💉", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+
+                    Button(
                         onClick = { viewModel.switchToPeriodTracking() },
                         colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.SoftPink),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White)
@@ -950,9 +1034,44 @@ fun PregnancyDashboardScreen(
     if (showDeliveryDialog) {
         DeliveryRecordDialog(
             onDismiss = { showDeliveryDialog = false },
+            initialBabyName = pregState?.babyName ?: "",
+            initialBabyGender = pregState?.babyGender ?: "غير محدد",
             onConfirm = { birthMethod ->
                 viewModel.updateDeliveryInfo(isDelivered = true, birthMethod = birthMethod)
                 showDeliveryDialog = false
+                onNavigateToTab(5)
+            },
+            onConfirmWithBaby = { birthMethod, babyName, babyGender, birthDateMillis ->
+                viewModel.updateDeliveryInfo(
+                    isDelivered = true,
+                    birthMethod = birthMethod,
+                    babyName = babyName,
+                    babyGender = babyGender,
+                    birthDateMillis = birthDateMillis
+                )
+                showDeliveryDialog = false
+                onNavigateToTab(5)
+            }
+        )
+    }
+
+    if (showQuickAddBabyDialog) {
+        com.example.ui.baby.AddOrEditBabyDialog(
+            defaultBabyName = pregState?.babyName ?: "",
+            defaultGender = pregState?.babyGender ?: "غير محدد",
+            onDismiss = { showQuickAddBabyDialog = false },
+            onSave = { name, gender, birthDate, weight, length, head, deliveryMethod ->
+                viewModel.saveBabyProfile(
+                    name = name,
+                    gender = gender,
+                    birthDateMillis = birthDate,
+                    birthWeightKg = weight,
+                    birthLengthCm = length,
+                    birthHeadCm = head,
+                    deliveryMethod = deliveryMethod
+                )
+                showQuickAddBabyDialog = false
+                onNavigateToTab(5)
             }
         )
     }

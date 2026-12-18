@@ -56,7 +56,9 @@ object OfflineJouriEngine {
         companionName: String = "جوري",
         weatherInfo: WeatherInfo? = null,
         todaySteps: Int = 0,
-        targetSteps: Int = 6000
+        targetSteps: Int = 6000,
+        memoryProfile: JouriMemoryProfile? = null,
+        liveSummary: String? = null
     ): OfflineResponse {
         // Use nickname as motherName if present to make Jouri address the user with her preferred pet name
         val nameToUseInRaw = if (!pregnancyState?.nickname.isNullOrEmpty()) {
@@ -74,7 +76,9 @@ object OfflineJouriEngine {
             companionName = companionName,
             weatherInfo = weatherInfo,
             todaySteps = todaySteps,
-            targetSteps = targetSteps
+            targetSteps = targetSteps,
+            memoryProfile = memoryProfile,
+            liveSummary = liveSummary
         )
         
         // Append chronic condition alerts / supportive notes from Jouri
@@ -102,7 +106,11 @@ object OfflineJouriEngine {
                     if (pregnancyState.hasDiabetes) {
                         append("احرصي على موازنة النشويات، والابتعاد عن السكريات المضافة والمخبوزات البيضاء لحماية مستويات الأنسولين لديكِ. ")
                     }
-                    append("صحتكِ وجنينكِ هما أغلى ما لديّ! 🥰🌸")
+                    if (pregnancyState.isPregnant) {
+                        append("صحتكِ وجنينكِ هما أغلى ما لديّ! 🥰🌸")
+                    } else {
+                        append("صحتكِ وعافيتكِ هما أغلى ما لديّ! 🥰🌸")
+                    }
                 }
             }
         }
@@ -124,12 +132,14 @@ object OfflineJouriEngine {
         companionName: String = "جوري",
         weatherInfo: WeatherInfo? = null,
         todaySteps: Int = 0,
-        targetSteps: Int = 6000
+        targetSteps: Int = 6000,
+        memoryProfile: JouriMemoryProfile? = null,
+        liveSummary: String? = null
     ): OfflineResponse {
         val input = userInput.trim().lowercase()
         val normalizedInput = EgyptianFoodRepository.normalizeText(input)
         val nameToUse = motherName ?: "يا غالية"
-        val isPregnant = pregnancyState != null
+        val isPregnant = pregnancyState?.isPregnant == true
         val phaseArabicName = if (isPregnant) "حامل" else phaseInfo.phaseArabic
 
         // Prepare weather details if available
@@ -751,6 +761,68 @@ object OfflineJouriEngine {
             )
         }
 
+        // 19.5. Evolving Jouri Insights & Daily Live Summary
+        if (normalizedInput.contains("ملخصي") ||
+            normalizedInput.contains("تطور") ||
+            normalizedInput.contains("تطوري") ||
+            normalizedInput.contains("لاحظت") ||
+            normalizedInput.contains("بياناتي") ||
+            normalizedInput.contains("ذاكرتك")
+        ) {
+            val evolvedText = buildString {
+                appendLine("يا روحي $nameToUse، أنا أتابع وأتطور من بياناتكِ باستمرار في الخلفية! 🧠🌸")
+                if (!liveSummary.isNullOrBlank()) {
+                    appendLine()
+                    appendLine(liveSummary)
+                }
+                if (memoryProfile != null) {
+                    appendLine()
+                    appendLine(memoryProfile.toPersonalizedPromptContext())
+                }
+                appendLine()
+                append("كلما سجلتِ ماءً أو نوماً أو أعراضاً أو مواعيد، أكتشف أنماطاً أدق لراحتكِ 🥰")
+            }.trim()
+            return OfflineResponse(
+                replyText = evolvedText,
+                actionType = null,
+                isSpecificMatch = true
+            )
+        }
+
+        // 19.6. Doctor Visit Prep Talking Points (تحضير أسئلة الطبيبة من الذاكرة)
+        if (normalizedInput.contains("اسيله للطبيب") ||
+            normalizedInput.contains("اسيله الطبيب") ||
+            normalizedInput.contains("زياره الطبيب") ||
+            normalizedInput.contains("كشف الطبيب") ||
+            normalizedInput.contains("تحضير الزياره") ||
+            normalizedInput.contains("نقاط للطبيب")
+        ) {
+            val bullets = memoryProfile?.doctorVisitPrepBullets.orEmpty()
+            val prepText = buildString {
+                appendLine("يا روحي $nameToUse، جهّزتُ لكِ قائمة مركّزة لأهم نقاط وأسئلة زيارتكِ للطبيبة بناءً على سجلاتكِ الأخيرة: 🩺✨")
+                appendLine()
+                if (bullets.isNotEmpty()) {
+                    bullets.forEachIndexed { idx, item ->
+                        appendLine("${idx + 1}. $item")
+                    }
+                } else {
+                    appendLine("1. مراجعة قياسات ضغط الدم والوزن والالتزام بالفيتامينات.")
+                    appendLine("2. التأكد من الجرعات المناسبة لمرحلتي الحالية.")
+                }
+                if (!liveSummary.isNullOrBlank()) {
+                    appendLine()
+                    appendLine("📋 ملخص الحالة الحالي:")
+                    appendLine(liveSummary)
+                }
+            }.trim()
+            return OfflineResponse(
+                replyText = prepText,
+                actionType = "suggest_tool",
+                actionValue = "appointments",
+                isSpecificMatch = true
+            )
+        }
+
         // 20. Health Analytics, Predictive Correlations & Executive Reports (التحليلات والتقارير التنبؤية)
         if (normalizedInput.contains("تحليل") || normalizedInput.contains("تحليلات") || normalizedInput.contains("ارتباط") || normalizedInput.contains("تقرير طبي") || normalizedInput.contains("تقرير صحي") || normalizedInput.contains("علاقة الماء") || normalizedInput.contains("علاقة النوم") || normalizedInput.contains("تنبؤ")) {
             return OfflineResponse(
@@ -1184,7 +1256,7 @@ object OfflineJouriEngine {
     }
 
     private fun getPhaseNutritionAdvice(phaseInfo: CyclePhaseInfo, pregnancyState: PregnancyEntity?): String {
-        if (pregnancyState != null) {
+        if (pregnancyState?.isPregnant == true) {
             return "• **حمض الفوليك**: مهم جداً (حبوب كاملة، سبانخ، خس).\n• **الحديد والكالسيوم**: لتعزيز العظام والدم (تمر، عدس، حليب، تين مجفف).\n• **أوميجا-3**: لذكاء الطفل وبصره (جوز، بذور الكتان، مكسرات)."
         }
         return when (phaseInfo.phaseName) {

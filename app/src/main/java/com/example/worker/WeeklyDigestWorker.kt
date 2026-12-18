@@ -8,8 +8,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.data.AppDatabase
 import com.example.reminder.RecurrenceType
+import com.example.reminder.ReminderCategory
 import com.example.reminder.ReminderScheduler
-import kotlinx.coroutines.flow.firstOrNull
 import java.util.concurrent.TimeUnit
 
 class WeeklyDigestWorker(
@@ -22,11 +22,11 @@ class WeeklyDigestWorker(
         val dao = db.womanCompanionDao()
         val activePreg = dao.getPregnancy()
 
-        val sharedPrefs = context.getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
+        val sharedPrefs = context.getSharedPreferences(ReminderScheduler.PREFS_NAME, Context.MODE_PRIVATE)
         val streak = sharedPrefs.getInt("workout_streak", 0)
 
         val title = "ملخصكِ الأسبوعي الشخصي 🌸"
-        val body = if (activePreg != null && activePreg.lastPeriodDate != null) {
+        val body = if (activePreg != null && activePreg.isPregnant && activePreg.lastPeriodDate != null) {
             val diffMs = (System.currentTimeMillis() - activePreg.lastPeriodDate).coerceAtLeast(0L)
             val weeks = (diffMs / (7 * 24 * 60 * 60 * 1000L)).toInt().coerceIn(1, 42)
             val standard = com.example.ui.FetalStandardData.getStandardForWeek(weeks)
@@ -35,13 +35,16 @@ class WeeklyDigestWorker(
             "سلسلة نشاطكِ والتزامكِ بصحتكِ هي $streak أيام! جوري فخورة بكِ وتتمنى لكِ أسبوعاً سعيداً 🌸"
         }
 
+        val triggerAt = ReminderScheduler.nextNonQuietTriggerOrImmediate(context, 1000L)
         ReminderScheduler.scheduleReminder(
             context = context,
-            id = 50000,
-            triggerTimeMillis = System.currentTimeMillis() + 1000L,
+            id = ReminderScheduler.WEEKLY_DIGEST_NOTIFICATION_ID,
+            triggerTimeMillis = triggerAt,
             title = title,
             body = body,
-            recurrence = RecurrenceType.NONE
+            recurrence = RecurrenceType.NONE,
+            category = ReminderCategory.WEEKLY_DIGEST,
+            targetTab = 0
         )
 
         return Result.success()

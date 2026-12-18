@@ -138,9 +138,9 @@ fun AppUpdatesCard(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().testTag("check_updates_btn")
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, tint = SoftTheme.DeepSlate, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Refresh, contentDescription = null, tint = androidx.compose.ui.graphics.Color.Black, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("التحقق من وجود تحديثات الآن", color = SoftTheme.DeepSlate, fontWeight = FontWeight.Bold)
+                        Text("التحقق من وجود تحديثات الآن", color = androidx.compose.ui.graphics.Color.Black, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -221,13 +221,16 @@ fun AppUpdatesCard(
                                         viewModel.downloadAndInstallAppUpdate(context, release)
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.SoftPink),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SoftTheme.SoftPink,
+                                    contentColor = androidx.compose.ui.graphics.Color.White
+                                ),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth().testTag("download_update_btn")
                             ) {
-                                Icon(Icons.Filled.Download, contentDescription = null, tint = SoftTheme.TextWhite, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Download, contentDescription = null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("تحميل وتثبيت التحديث الآن 📥", color = SoftTheme.TextWhite, fontWeight = FontWeight.Bold)
+                                Text("تحميل وتثبيت التحديث الآن 📥", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -293,9 +296,9 @@ fun AppUpdatesCard(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().testTag("install_now_btn")
                     ) {
-                        Icon(Icons.Filled.InstallMobile, contentDescription = null, tint = SoftTheme.DeepSlate, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.InstallMobile, contentDescription = null, tint = androidx.compose.ui.graphics.Color.Black, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("اكتمل التحميل! اضغطي للتثبيت الآن 🚀", color = SoftTheme.DeepSlate, fontWeight = FontWeight.Bold)
+                        Text("اكتمل التحميل! اضغطي للتثبيت الآن 🚀", color = androidx.compose.ui.graphics.Color.Black, fontWeight = FontWeight.Bold)
                     }
                 }
 

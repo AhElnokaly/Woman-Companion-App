@@ -14,7 +14,12 @@ import java.io.File
 
 object PdfReportGenerator {
 
-    fun generateAndSharePdf(context: Context, reportText: String) {
+    fun generateAndSharePdf(
+        context: Context,
+        reportText: String,
+        headerTitle: String = "🌸 تقرير زيارة الطبيبة - تطبيق جوري",
+        filePrefix: String = "doctor_report"
+    ) {
         try {
             val pdfDocument = PdfDocument()
             val pageWidth = 595 // A4 width in pt (72 dpi)
@@ -31,6 +36,7 @@ object PdfReportGenerator {
             val layout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 StaticLayout.Builder.obtain(reportText, 0, reportText.length, textPaint, contentWidth)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setTextDirection(android.text.TextDirectionHeuristics.RTL)
                     .setLineSpacing(0f, 1.25f)
                     .setIncludePad(true)
                     .build()
@@ -60,8 +66,9 @@ object PdfReportGenerator {
                     textSize = 13f
                     isFakeBoldText = true
                     isAntiAlias = true
+                    textAlign = Paint.Align.RIGHT
                 }
-                canvas.drawText("🌸 تقرير زيارة الطبيبة - تطبيق جوري (صفحة $pageIndex)", margin, 32f, titlePaint)
+                canvas.drawText("$headerTitle (صفحة $pageIndex)", pageWidth - margin, 32f, titlePaint)
 
                 canvas.save()
                 canvas.translate(margin, margin + 20f - startY)
@@ -75,7 +82,7 @@ object PdfReportGenerator {
                 if (startY >= totalHeight && pageIndex > 1) break
             }
 
-            val pdfFile = File(context.cacheDir, "doctor_report_${System.currentTimeMillis()}.pdf")
+            val pdfFile = File(context.cacheDir, "${filePrefix}_${System.currentTimeMillis()}.pdf")
             pdfFile.outputStream().use { out ->
                 pdfDocument.writeTo(out)
             }
@@ -88,16 +95,30 @@ object PdfReportGenerator {
                 type = "application/pdf"
                 addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(android.content.Intent.createChooser(shareIntent, "مشاركة التقرير الطبي PDF 📄"))
+            val chooser = android.content.Intent.createChooser(shareIntent, "مشاركة التقرير الطبي PDF 📄").apply {
+                if (context !is android.app.Activity) {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(chooser)
         } catch (e: Exception) {
             com.example.util.AppLogger.e("PdfReportGenerator", "Failed to generate or share PDF report", e)
             // Fallback text share if PDF rendering fails
-            val sendIntent = android.content.Intent().apply {
-                action = android.content.Intent.ACTION_SEND
-                putExtra(android.content.Intent.EXTRA_TEXT, reportText)
-                type = "text/plain"
+            try {
+                val sendIntent = android.content.Intent().apply {
+                    action = android.content.Intent.ACTION_SEND
+                    putExtra(android.content.Intent.EXTRA_TEXT, reportText)
+                    type = "text/plain"
+                }
+                val fallbackChooser = android.content.Intent.createChooser(sendIntent, "مشاركة التقرير الطبي (نص)").apply {
+                    if (context !is android.app.Activity) {
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+                context.startActivity(fallbackChooser)
+            } catch (ex: Exception) {
+                com.example.util.AppLogger.e("PdfReportGenerator", "Fallback text share also failed", ex)
             }
-            context.startActivity(android.content.Intent.createChooser(sendIntent, "مشاركة التقرير الطبي (نص)"))
         }
     }
 }

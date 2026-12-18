@@ -63,6 +63,7 @@ fun JouriConsultationCatalog(
                 val isSelected = selectedCategory == category
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (isSelected) SoftTheme.SoftPink else SoftTheme.DeepSlate)
                         .clickable { onSelectCategory(category) }

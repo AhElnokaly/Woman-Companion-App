@@ -41,14 +41,18 @@ import com.example.viewmodel.WomanCompanionViewModel
 fun ToolsScreen(
     viewModel: WomanCompanionViewModel
 ) {
-    var selectedToolSubScreen by remember { mutableStateOf<String?>(null) }
-    
     val deepLinkScreen by viewModel.activeSubScreen.collectAsStateWithLifecycle()
+    val isInitialLoadComplete by viewModel.isInitialLoadComplete.collectAsStateWithLifecycle()
     val pregnancyState by viewModel.pregnancyState.collectAsStateWithLifecycle()
+    var selectedToolSubScreen by remember { mutableStateOf(deepLinkScreen) }
+
+    androidx.activity.compose.BackHandler(enabled = selectedToolSubScreen != null) {
+        selectedToolSubScreen = null
+        viewModel.setActiveSubScreen(null)
+    }
+
     LaunchedEffect(deepLinkScreen) {
-        if (deepLinkScreen != null) {
-            selectedToolSubScreen = deepLinkScreen
-        }
+        selectedToolSubScreen = deepLinkScreen
     }
 
     val isPregnant = pregnancyState?.isPregnant == true
@@ -69,6 +73,8 @@ fun ToolsScreen(
             list.add(Triple("contraceptive", "تتبع وسيلة منع الحمل 🛡️", "تسجيل ومتابعة وسيلة منع الحمل الحالية والسابقة والمدة والأعراض المصاحبة"))
             list.add(Triple("qada", "قضاء أيام الصيام 🌙", "عداد أيام الصيام المتبقية عليك لقضائها"))
         }
+
+        list.add(Triple("baby_care", "دفتر التطعيمات المصري ورعاية طفلي 👶💉", "مواعيد التطعيمات المصرية، متابعة النمو، ونصائح لبس الأم والطفل حسب الطقس"))
         
         list.add(Triple("health_analytics", "التحليلات والتقارير التنبؤية 📈🔮", "رصد الارتباطات الحيوية بين شرب الماء والأعراض وجودة النوم والتقرير الطبي"))
         list.add(Triple("pregnancy_history", "سجل الأحمال والولادات 📜", "تصفح وتتبع سجل جميع الأحمال السابقة والولادات في مكان واحد"))
@@ -82,7 +88,28 @@ fun ToolsScreen(
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        if (selectedToolSubScreen == null) {
+        AnimatedContent(
+            targetState = Pair(isInitialLoadComplete, selectedToolSubScreen),
+            transitionSpec = {
+                if (targetState.second != null && initialState.second == null) {
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { -it / 6 }) togetherWith
+                        (fadeOut(tween(150)))
+                } else if (targetState.second == null && initialState.second != null) {
+                    (fadeIn(tween(200))) togetherWith
+                        (fadeOut(tween(180)) + slideOutHorizontally(tween(200)) { -it / 6 })
+                } else {
+                    fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                }
+            },
+            label = "tools_subscreen_transition"
+        ) { (loaded, activeSub) ->
+        if (!loaded) {
+            com.example.ui.components.ToolsSkeletonLoader(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+            )
+        } else if (activeSub == null) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -152,7 +179,10 @@ fun ToolsScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { selectedToolSubScreen = key }
+                            .clickable {
+                                selectedToolSubScreen = key
+                                viewModel.setActiveSubScreen(key)
+                            }
                             .testTag("tool_card_$key"),
                         colors = CardDefaults.cardColors(containerColor = SoftTheme.CardSlate),
                         shape = RoundedCornerShape(16.dp)
@@ -185,7 +215,7 @@ fun ToolsScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع", tint = SoftTheme.SoftPink)
                 }
 
-                when (selectedToolSubScreen) {
+                when (activeSub) {
                     "health_analytics" -> HealthAnalyticsSubScreen(viewModel, onBackClick = { selectedToolSubScreen = null; viewModel.setActiveSubScreen(null) })
                     "pregnancy_history" -> PregnancyHistoryScreen(viewModel, onBack = { selectedToolSubScreen = null; viewModel.setActiveSubScreen(null) })
                     "maonaty" -> MaonatySubScreen(viewModel)
@@ -206,8 +236,10 @@ fun ToolsScreen(
                     "journal" -> JournalSubScreen(viewModel)
                     "danger" -> DangerSubScreen()
                     "backup_restore" -> BackupRestoreSubScreen(viewModel)
+                    "baby_care" -> com.example.ui.baby.BabyCareScreen(viewModel)
                 }
             }
+        }
         }
     }
 }

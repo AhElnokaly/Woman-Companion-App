@@ -2,6 +2,7 @@ package com.example.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -18,6 +19,7 @@ import com.example.util.GitHubReleaseInfo
 import com.example.util.UpdateStatus
 import com.example.widget.WomanCompanionAppWidget
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -144,12 +146,14 @@ class WomanCompanionViewModel(
         _apiKeyTestStatus.value = "testing"
         viewModelScope.launch(coroutineExceptionHandler) {
             val trimmedKey = key.trim()
-            val trimmedUrl = customBaseUrl?.trim() ?: "https://generativelanguage.googleapis.com/"
-            val trimmedModel = customModel?.trim() ?: "gemini-3.5-flash"
-            
+            val trimmedUrl = customBaseUrl?.trim() ?: ApiKeyRepository.DEFAULT_BASE_URL
+            val trimmedModel = ApiKeyRepository.sanitizeModelName(customModel?.trim())
+
             val result = GeminiService.testApiKey(trimmedKey, trimmedUrl, trimmedModel)
             if (result.first) {
-                apiKeyRepository.saveKey(trimmedKey)
+                if (trimmedKey.isNotEmpty()) {
+                    apiKeyRepository.saveKey(trimmedKey)
+                }
                 apiKeyRepository.saveBaseUrl(trimmedUrl)
                 apiKeyRepository.saveModelName(trimmedModel)
                 _apiKeyTestStatus.value = "success"
@@ -165,16 +169,277 @@ class WomanCompanionViewModel(
 
     fun saveApiKey(key: String, baseUrl: String, model: String) {
         viewModelScope.launch(coroutineExceptionHandler) {
-            apiKeyRepository.saveKey(key.trim())
+            val trimmedKey = key.trim()
+            if (trimmedKey.isNotEmpty()) {
+                apiKeyRepository.saveKey(trimmedKey)
+            }
             apiKeyRepository.saveBaseUrl(baseUrl.trim())
-            apiKeyRepository.saveModelName(model.trim())
+            apiKeyRepository.saveModelName(ApiKeyRepository.sanitizeModelName(model.trim()))
         }
     }
 
     fun clearApiKey() {
         viewModelScope.launch(coroutineExceptionHandler) {
             apiKeyRepository.clearKey()
+            _apiKeyTestStatus.value = null
         }
+    }
+
+    // --- Jouri Evolving Background Memory & Chat History ---
+    private val _jouriMemoryState = MutableStateFlow(JouriLearningEngine.loadProfile(application))
+    val jouriMemoryState: StateFlow<JouriMemoryProfile> = _jouriMemoryState.asStateFlow()
+
+    private val _isJouriEvolvingState = MutableStateFlow(false)
+    val isJouriEvolvingState: StateFlow<Boolean> = _isJouriEvolvingState.asStateFlow()
+
+    fun triggerJouriEvolutionNow() {
+        if (_isJouriEvolvingState.value) return
+        _isJouriEvolvingState.value = true
+        viewModelScope.launch(Dispatchers.IO + coroutineExceptionHandler) {
+            try {
+                val evolved = com.example.worker.JouriLearningWorker.runEvolutionPass(getApplication())
+                _jouriMemoryState.value = evolved
+            } finally {
+                _isJouriEvolvingState.value = false
+            }
+        }
+    }
+
+    private fun loadChatHistoryFromPrefs(): List<Pair<String, Boolean>> {
+        val raw = sharedPrefs.getString("jouri_chat_history_v1", null) ?: return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            val list = mutableListOf<Pair<String, Boolean>>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val text = obj.optString("text", "")
+                val isUser = obj.optBoolean("isUser", false)
+                if (text.isNotBlank()) list.add(text to isUser)
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private val _jouriChatHistoryState = MutableStateFlow(loadChatHistoryFromPrefs())
+    val jouriChatHistoryState: StateFlow<List<Pair<String, Boolean>>> = _jouriChatHistoryState.asStateFlow()
+
+    fun saveJouriChatHistory(messages: List<Pair<String, Boolean>>) {
+        val recent = messages.takeLast(40)
+        _jouriChatHistoryState.value = recent
+        val arr = org.json.JSONArray()
+        recent.forEach { (text, isUser) ->
+            arr.put(org.json.JSONObject().apply {
+                put("text", text)
+                put("isUser", isUser)
+            })
+        }
+        sharedPrefs.edit().putString("jouri_chat_history_v1", arr.toString()).apply()
+    }
+
+    fun clearJouriChatHistory() {
+        _jouriChatHistoryState.value = emptyList()
+        sharedPrefs.edit().remove("jouri_chat_history_v1").apply()
+    }
+
+    private val _jouriTtsAutoReadState = MutableStateFlow(
+        sharedPrefs.getBoolean("jouri_tts_autoread_v1", false)
+    )
+    val jouriTtsAutoReadState: StateFlow<Boolean> = _jouriTtsAutoReadState.asStateFlow()
+
+    fun setJouriTtsAutoRead(enabled: Boolean) {
+        _jouriTtsAutoReadState.value = enabled
+        sharedPrefs.edit().putBoolean("jouri_tts_autoread_v1", enabled).apply()
+    }
+
+    fun executeJouriActions(actions: List<JouriStructuredAction>): String? {
+        if (actions.isEmpty()) return null
+        val applied = mutableListOf<String>()
+        val companion = appLockSettingsState.value?.companionName ?: "جوري"
+        actions.forEach { action ->
+            when (action) {
+                is JouriStructuredAction.AddWater -> {
+                    addWater(action.amountMl)
+                    applied.add("💧 ماء (+${action.amountMl} مل)")
+                }
+                is JouriStructuredAction.AddBloodPressure -> {
+                    addBloodPressureLog(
+                        systolic = action.systolic,
+                        diastolic = action.diastolic,
+                        pulse = action.pulse,
+                        notes = action.notes ?: "مسجّل تلقائياً عبر $companion 🌸"
+                    )
+                    applied.add("🩺 ضغط الدم (${action.systolic}/${action.diastolic})")
+                }
+                is JouriStructuredAction.AddSymptom -> {
+                    addSymptom(
+                        symptom = action.name,
+                        severity = action.severity,
+                        notes = action.notes ?: "مسجّل تلقائياً عبر $companion 🌸"
+                    )
+                    applied.add("📝 عرض (${action.name})")
+                }
+                is JouriStructuredAction.AddMeal -> {
+                    addNutritionMeal(
+                        mealType = action.mealType,
+                        description = action.description,
+                        calories = action.calories,
+                        iron = action.ironMg,
+                        folate = action.folateMcg,
+                        calcium = action.calciumMg,
+                        omega3 = 0.2
+                    )
+                    applied.add("🍲 وجبة (${action.description})")
+                }
+                is JouriStructuredAction.AddCraving -> {
+                    addCravingLog(
+                        cravingItem = action.item,
+                        cravingType = action.cravingType,
+                        intensity = action.intensity,
+                        notes = "مسجّل تلقائياً عبر $companion 🌸"
+                    )
+                    applied.add("🍓 وحم (${action.item})")
+                }
+                is JouriStructuredAction.AddAppointment -> {
+                    val targetTime = System.currentTimeMillis() + (action.hoursFromNow * 3600_000L)
+                    addAppointment(
+                        title = action.title,
+                        dateTime = targetTime,
+                        doctor = action.doctor,
+                        notes = action.notes ?: "مجدول تلقائياً عبر $companion 📅"
+                    )
+                    applied.add("📅 موعد (${action.title})")
+                }
+                is JouriStructuredAction.AddBabyFeed -> {
+                    val activeBaby = activeBabyProfileState.value ?: allBabyProfilesState.value.firstOrNull()
+                    if (activeBaby != null) {
+                        addBabyDailyCareLog(
+                            babyId = activeBaby.id,
+                            careType = action.feedType,
+                            durationMinutes = action.durationMinutes,
+                            amountMl = action.amountMl,
+                            notes = action.notes ?: "مسجّل تلقائياً عبر $companion 👶"
+                        )
+                        applied.add("👶 رعاية ${activeBaby.name} (${action.feedType})")
+                    }
+                }
+            }
+        }
+        return if (applied.isNotEmpty()) {
+            "✅ تم الحفظ تلقائياً في سجلاتكِ: ${applied.joinToString(" • ")}"
+        } else null
+    }
+
+    fun applyJouriNotificationRecommendation(): String {
+        val mem = _jouriMemoryState.value
+        val changes = mutableListOf<String>()
+
+        if (mem.shouldBoostWaterReminders && !isWaterReminderEnabled.value) {
+            toggleWaterReminders(true)
+            changes.add("تم تفعيل تذكيرات شرب الماء الذكية نهاراً 💧")
+        }
+
+        val activeMeds = activeMedicationsState.value
+        if (mem.medAdherencePct in 1..74 && activeMeds.isNotEmpty()) {
+            activeMeds.forEach { med ->
+                ReminderScheduler.scheduleMedicationReminders(getApplication(), med)
+            }
+            changes.add("تمت إعادة مزامنة منبهات ${activeMeds.size} أدوية في مواعيدها الدقيقة 💊")
+        }
+
+        return if (changes.isNotEmpty()) {
+            changes.joinToString(" • ")
+        } else {
+            "إعدادات التنبيهات متوازنة حالياً بناءً على بياناتكِ ✅"
+        }
+    }
+
+    fun buildDoctorVisitQuestionsText(): String {
+        val mem = _jouriMemoryState.value
+        val nextAppt = appointmentsState.value
+            .filter { !it.completed && it.dateTime > System.currentTimeMillis() }
+            .minByOrNull { it.dateTime }
+
+        return buildString {
+            if (nextAppt != null) {
+                val hours = ((nextAppt.dateTime - System.currentTimeMillis()) / 3600_000L).coerceAtLeast(1)
+                appendLine("📅 الموعد القادم: ${nextAppt.title} (خلال $hours ساعة)")
+                nextAppt.doctorName?.takeIf { it.isNotBlank() }?.let { appendLine("👩‍⚕️ مع: د. $it") }
+                appendLine()
+            }
+            appendLine("🩺 أهم النقاط والأسئلة المقترحة للطبيبة:")
+            val bullets = mem.doctorVisitPrepBullets
+            if (bullets.isNotEmpty()) {
+                bullets.forEachIndexed { idx, line ->
+                    appendLine("${idx + 1}. $line")
+                }
+            } else {
+                appendLine("1. مراجعة ضغط الدم، التغذية، وجرعات الفيتامينات للمرحلة الحالية.")
+            }
+            if (!mem.cloudAdaptiveAdvice.isNullOrBlank()) {
+                appendLine()
+                appendLine("✨ ملاحظة جوري المتطورة: ${mem.cloudAdaptiveAdvice}")
+            }
+        }.trim()
+    }
+
+    fun buildJouriLivePromptContext(): String {
+        val preg = pregnancyState.value
+        val weather = weatherState.value
+        val steps = todayStepLogState.value?.steps ?: 0
+        val stepTarget = appLockSettingsState.value?.dailyStepTarget ?: 6000
+        val waterMl = todayWaterLogState.value?.amountMl ?: 0
+        val waterTarget = getWaterTarget()
+        val activeMeds = activeMedicationsState.value
+        val latestBp = bloodPressureLogsState.value.maxByOrNull { it.date }
+        val activeBaby = activeBabyProfileState.value ?: allBabyProfilesState.value.firstOrNull()
+        val nextAppt = appointmentsState.value
+            .filter { !it.completed && it.dateTime > System.currentTimeMillis() }
+            .minByOrNull { it.dateTime }
+
+        return buildString {
+            if (preg != null) {
+                if (!preg.motherName.isNullOrBlank()) appendLine("- الاسم: ${preg.motherName} ${preg.nickname?.let { "(اللقب: $it)" } ?: ""}")
+                if (preg.isPregnant) {
+                    val prog = getPregnancyProgression()
+                    appendLine("- الحالة: حامل في الأسبوع ${prog?.weeks ?: 1} (الثلث ${prog?.trimester ?: 1}، حجم الجنين: ${prog?.comparisonName ?: "نمو طبيعي"})")
+                } else {
+                    appendLine("- الحالة: متابعة الدورة (${getCurrentCyclePhase().phaseArabic})")
+                }
+                val conditions = listOfNotNull(
+                    if (preg.hasHighBp) "ضغط مرتفع" else null,
+                    if (preg.hasLowBp) "ضغط منخفض" else null,
+                    if (preg.hasDiabetes) "سكري" else null,
+                    preg.chronicOthers?.takeIf { it.isNotBlank() }
+                )
+                if (conditions.isNotEmpty()) appendLine("- حالات صحية مسجلة: ${conditions.joinToString("، ")}")
+            }
+            appendLine("- شرب الماء اليوم: $waterMl من أصل $waterTarget مل")
+            appendLine("- خطوات اليوم: $steps من هدف $stepTarget خطوة")
+            if (weather != null) {
+                appendLine("- الطقس الحالي: ${weather.temperature}°م (${weather.description})، رطوبة ${weather.humidity}%")
+            }
+            if (activeMeds.isNotEmpty()) {
+                appendLine("- الأدوية والفيتامينات النشطة (${activeMeds.size}): ${activeMeds.take(4).joinToString("، ") { it.name }}")
+            }
+            if (latestBp != null) {
+                appendLine("- آخر قياس ضغط دم: ${latestBp.systolic}/${latestBp.diastolic}")
+            }
+            if (nextAppt != null) {
+                val hoursLeft = ((nextAppt.dateTime - System.currentTimeMillis()) / 3600000L).coerceAtLeast(1)
+                appendLine("- أقرب موعد طبي: ${nextAppt.title} خلال $hoursLeft ساعة")
+            }
+            if (activeBaby != null) {
+                val records = allBabyVaccinationsState.value.filter { it.babyId == activeBaby.id }
+                val nextVax = BabyCareEngine.computeScheduleForBaby(activeBaby.birthDateMillis, records)
+                    .firstOrNull { it.def.isCompulsory && it.status != VaccineStatus.TAKEN }
+                val vaxStr = nextVax?.let { " | التطعيم القادم: ${it.def.titleAr} (${it.status.name})" } ?: ""
+                appendLine("- الطفل النشط: ${activeBaby.name}$vaxStr")
+            }
+            appendLine()
+            append(_jouriMemoryState.value.toPersonalizedPromptContext())
+        }.trim()
     }
 
     private val connectivityManager = application.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -183,13 +448,26 @@ class WomanCompanionViewModel(
     private val _isNetworkAvailable = MutableStateFlow(false)
     val isNetworkAvailable: StateFlow<Boolean> = _isNetworkAvailable.asStateFlow()
 
+    private fun shouldBypassStaticCache(question: String): Boolean {
+        val norm = com.example.data.EgyptianFoodRepository.normalizeText(question.trim().lowercase())
+        val dynamicMarkers = listOf(
+            "شربت", "ماء", "مية", "مرحلتي", "اليوم", "ملخص", "تطور", "تطوري", "لاحظت",
+            "بياناتي", "ذاكرتك", "خطوات", "وزن", "ضغط", "نوم", "دواء", "ادوية", "طفلي",
+            "تطعيم", "موعد", "حالتي", "اسبوع", "اسمي", "ميلاد", "وحم", "اشته",
+            "طبيب", "زيارة", "كشف", "تحضير", "سجل"
+        )
+        return dynamicMarkers.any { norm.contains(com.example.data.EgyptianFoodRepository.normalizeText(it)) }
+    }
+
     // --- Cached Q&A helper methods ---
     suspend fun getCachedAnswer(question: String): String? {
+        if (shouldBypassStaticCache(question)) return null
         val normalized = com.example.data.EgyptianFoodRepository.normalizeText(question.trim().lowercase())
         return repository.getCachedQA(normalized)?.answerText
     }
 
     suspend fun saveCachedAnswer(question: String, answer: String) {
+        if (shouldBypassStaticCache(question)) return
         val normalized = com.example.data.EgyptianFoodRepository.normalizeText(question.trim().lowercase())
         repository.insertCachedQA(com.example.data.CachedQA(questionKey = normalized, originalQuestion = question, answerText = answer))
     }
@@ -219,19 +497,31 @@ class WomanCompanionViewModel(
     val allPregnanciesState: StateFlow<List<PregnancyEntity>> = repository.allPregnanciesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _isPeriodDataLoaded = MutableStateFlow(false)
+    val isPeriodDataLoaded: StateFlow<Boolean> = _isPeriodDataLoaded.asStateFlow()
+
     val periodLogsState: StateFlow<List<PeriodLog>> = repository.allPeriodLogsFlow
+        .onEach { _isPeriodDataLoaded.value = true }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allWaterLogsState: StateFlow<List<WaterLog>> = repository.allWaterLogsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _isNutritionDataLoaded = MutableStateFlow(false)
+    val isNutritionDataLoaded: StateFlow<Boolean> = _isNutritionDataLoaded.asStateFlow()
+
     val allNutritionLogsState: StateFlow<List<NutritionLog>> = repository.allNutritionLogsFlow
+        .onEach { _isNutritionDataLoaded.value = true }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val activeMedicationsState: StateFlow<List<MedicationLog>> = repository.activeMedicationsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _isSymptomsDataLoaded = MutableStateFlow(false)
+    val isSymptomsDataLoaded: StateFlow<Boolean> = _isSymptomsDataLoaded.asStateFlow()
+
     val allMedicationsState: StateFlow<List<MedicationLog>> = repository.allMedicationsFlow
+        .onEach { _isSymptomsDataLoaded.value = true }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allMedicationAdherenceLogsState: StateFlow<List<MedicationAdherenceLog>> = repository.allMedicationAdherenceLogsFlow
@@ -301,6 +591,35 @@ class WomanCompanionViewModel(
     val allMaternalWeightLogsState: StateFlow<List<MaternalWeightLog>> = repository.allMaternalWeightLogsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // --- رعاية الطفل بعد الولادة ودفتر التطعيمات المصري ---
+    private val _isBabyDataLoaded = MutableStateFlow(false)
+    val isBabyDataLoaded: StateFlow<Boolean> = _isBabyDataLoaded.asStateFlow()
+
+    val allBabyProfilesState: StateFlow<List<BabyProfileEntity>> = repository.allBabyProfilesFlow
+        .onEach { _isBabyDataLoaded.value = true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeBabyProfileState: StateFlow<BabyProfileEntity?> = repository.activeBabyProfileFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val allBabyVaccinationsState: StateFlow<List<BabyVaccinationRecord>> = repository.allBabyVaccinationsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allBabyGrowthLogsState: StateFlow<List<BabyGrowthLog>> = repository.allBabyGrowthLogsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allBabyDailyCareLogsState: StateFlow<List<BabyDailyCareLog>> = repository.allBabyDailyCareLogsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _breastfeedingTimerState = MutableStateFlow(
+        BreastfeedingTimerState(
+            isRunning = sharedPrefs.getBoolean("bf_timer_running", false),
+            side = sharedPrefs.getString("bf_timer_side", "يمين") ?: "يمين",
+            startTimeMillis = sharedPrefs.getLong("bf_timer_start", 0L)
+        )
+    )
+    val breastfeedingTimerState: StateFlow<BreastfeedingTimerState> = _breastfeedingTimerState.asStateFlow()
+
     // --- مدة النفاس بالأيام (Configurable Nifas Duration Days State) ---
     private val _nifasDurationDaysState = MutableStateFlow(sharedPrefs.getInt("nifas_duration_days", 40))
     val nifasDurationDaysState: StateFlow<Int> = _nifasDurationDaysState.asStateFlow()
@@ -320,13 +639,51 @@ class WomanCompanionViewModel(
         sharedPrefs.edit().putBoolean("show_past_pregnancy_memories", enabled).apply()
     }
 
-    // --- حالة شارة التصدير والنسخ الاحتياطي (Backup Export Achievement State) ---
+    // --- حالة شارة التصدير والنسخ الاحتياطي وتأكيد الحفظ المحلي ---
     private val _hasExportedBackupState = MutableStateFlow(sharedPrefs.getBoolean("badge_backup_exported", false))
     val hasExportedBackupState: StateFlow<Boolean> = _hasExportedBackupState.asStateFlow()
 
+    private val _lastLocalSaveTimestamp = MutableStateFlow(0L)
+    val lastLocalSaveTimestamp: StateFlow<Long> = _lastLocalSaveTimestamp.asStateFlow()
+
+    private val _unsavedChangesSinceBackup = MutableStateFlow(sharedPrefs.getInt("unsaved_changes_since_backup", 0))
+    private val _backupReminderSnoozedUntil = MutableStateFlow(sharedPrefs.getLong("backup_reminder_snoozed_until", 0L))
+    private val _lastBackupTimestamp = MutableStateFlow(sharedPrefs.getLong("last_backup_timestamp", 0L))
+
+    val shouldShowBackupReminder: StateFlow<Boolean> = combine(
+        _unsavedChangesSinceBackup,
+        _backupReminderSnoozedUntil,
+        _lastBackupTimestamp
+    ) { unsavedCount, snoozedUntil, lastBackupTs ->
+        val now = System.currentTimeMillis()
+        val enoughIntervalSinceBackup = lastBackupTs == 0L || (now - lastBackupTs) >= 3L * 24 * 60 * 60 * 1000L
+        unsavedCount >= 12 && now >= snoozedUntil && enoughIntervalSinceBackup
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    internal fun notifyLocalDataSaved() {
+        val nextCount = _unsavedChangesSinceBackup.value + 1
+        _unsavedChangesSinceBackup.value = nextCount
+        _lastLocalSaveTimestamp.value = System.currentTimeMillis()
+        sharedPrefs.edit().putInt("unsaved_changes_since_backup", nextCount).apply()
+        com.example.worker.JouriLearningWorker.enqueueOnNewData(getApplication())
+    }
+
+    fun snoozeBackupReminder() {
+        val snoozeUntil = System.currentTimeMillis() + 7L * 24 * 60 * 60 * 1000L
+        _backupReminderSnoozedUntil.value = snoozeUntil
+        sharedPrefs.edit().putLong("backup_reminder_snoozed_until", snoozeUntil).apply()
+    }
+
     fun markBackupExported() {
+        val now = System.currentTimeMillis()
         _hasExportedBackupState.value = true
-        sharedPrefs.edit().putBoolean("badge_backup_exported", true).apply()
+        _unsavedChangesSinceBackup.value = 0
+        _lastBackupTimestamp.value = now
+        sharedPrefs.edit()
+            .putBoolean("badge_backup_exported", true)
+            .putInt("unsaved_changes_since_backup", 0)
+            .putLong("last_backup_timestamp", now)
+            .apply()
     }
 
     // --- حالة شارة تقرير الطبيبة (Doctor Report Achievement State) ---
@@ -338,24 +695,54 @@ class WomanCompanionViewModel(
         sharedPrefs.edit().putBoolean("badge_doctor_report_generated", true).apply()
     }
 
-    // --- Active Tools SubScreen State (for cross-screen navigation/direction) ---
-    private val _activeSubScreen = MutableStateFlow<String?>(null)
+    // --- Active Tab & SubScreen State (remembered across app pauses/reopens) ---
+    private val _selectedBabyInnerTab = MutableStateFlow(sharedPrefs.getInt("last_baby_inner_tab", 0).coerceIn(0, 3))
+    val selectedBabyInnerTab: StateFlow<Int> = _selectedBabyInnerTab.asStateFlow()
+
+    fun setBabyInnerTab(tabIndex: Int) {
+        val clamped = tabIndex.coerceIn(0, 3)
+        _selectedBabyInnerTab.value = clamped
+        sharedPrefs.edit().putInt("last_baby_inner_tab", clamped).apply()
+    }
+
+    fun getSavedMainTab(): Int = sharedPrefs.getInt("last_main_tab", 0).coerceAtLeast(0)
+
+    fun saveMainTab(page: Int) {
+        sharedPrefs.edit().putInt("last_main_tab", page.coerceAtLeast(0)).apply()
+    }
+
+    private val _activeSubScreen = MutableStateFlow<String?>(sharedPrefs.getString("last_tools_subscreen", null))
     val activeSubScreen: StateFlow<String?> = _activeSubScreen.asStateFlow()
 
     fun setActiveSubScreen(screen: String?) {
         _activeSubScreen.value = screen
+        sharedPrefs.edit().apply {
+            if (screen == null) remove("last_tools_subscreen") else putString("last_tools_subscreen", screen)
+        }.apply()
+    }
+
+    private val _dayRefreshTrigger = MutableStateFlow(0L)
+
+    fun refreshDayTick() {
+        _dayRefreshTrigger.value = getStartOfDay()
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val currentDayTick: Flow<Long> = flow {
-        while (true) {
-            val today = getStartOfDay()
-            emit(today)
-            val nextMidnight = today + 24 * 60 * 60 * 1000L
-            val delayMs = (nextMidnight - System.currentTimeMillis()).coerceAtLeast(1000L)
-            kotlinx.coroutines.delay(delayMs)
-        }
-    }
+    private val currentDayTick: Flow<Long> = merge(
+        flow {
+            while (true) {
+                val today = getStartOfDay()
+                emit(today)
+                val nextMidnight = today + 24 * 60 * 60 * 1000L
+                val delayMs = (nextMidnight - System.currentTimeMillis()).coerceAtLeast(1000L)
+                kotlinx.coroutines.delay(delayMs)
+            }
+        },
+        _dayRefreshTrigger.drop(1).map { getStartOfDay() }
+    ).distinctUntilChanged()
+
+    val todayStartMillisState: StateFlow<Long> = currentDayTick
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), getStartOfDay())
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val todayStepLogState: StateFlow<StepLog?> = currentDayTick
@@ -445,7 +832,7 @@ class WomanCompanionViewModel(
             try {
                 val settings = repository.getAppLockSettings() ?: return@launch
                 val url = settings.gitHubRepoUrl
-                if (url.isNullOrBlank()) return@launch
+                if (url.isNullOrBlank() || url.contains("your_username/your_repo")) return@launch
                 val text = GitHubSyncRepository.syncJouriMatrixFromServer(url) ?: return@launch
                 val currentHash = text.hashCode().toString()
                 val prefs = getApplication<Application>().getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
@@ -543,16 +930,29 @@ class WomanCompanionViewModel(
             _isNetworkAvailable.value = false
         }
 
+        // Keep Cloud AI Consent synced continuously from EncryptedSharedPreferences
+        viewModelScope.launch {
+            apiKeyRepository.cloudAiConsentFlow.collect { consented ->
+                _cloudAiConsentState.value = consented
+            }
+        }
+
         // Fetch weather on launch
         refreshWeather()
         // Check for updates on GitHub on launch
         checkForGitHubUpdates()
         checkForAppUpdates(manual = false)
+        // Evolve Jouri's memory smoothly on launch if needed
+        triggerJouriEvolutionNow()
     }
 
     fun refreshWeather(lat: Double = 30.0444, lon: Double = 31.2357) {
         viewModelScope.launch(coroutineExceptionHandler) {
-            _weatherState.value = WeatherService.fetchWeather(lat, lon)
+            val info = WeatherService.fetchWeather(lat, lon)
+            _weatherState.value = info
+            sharedPrefs.edit()
+                .putInt(ReminderScheduler.PREF_WEATHER_EXTRA_WATER, info?.extraWaterMl ?: 0)
+                .apply()
         }
     }
 
@@ -570,10 +970,68 @@ class WomanCompanionViewModel(
         }
     }
 
+    fun resetTodaySteps(context: Context) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            val today = getStartOfDay()
+            val existing = repository.getStepLogForDate(today)
+            val settings = repository.getAppLockSettings()
+            val target = settings?.dailyStepTarget ?: 6000
+            if (existing != null) {
+                repository.insertStepLog(existing.copy(steps = 0, targetSteps = target))
+            } else {
+                repository.insertStepLog(StepLog(date = today, steps = 0, targetSteps = target))
+            }
+            try {
+                val intent = Intent(context, com.example.service.StepCounterService::class.java).apply {
+                    action = com.example.service.StepCounterService.ACTION_RESET_TODAY_STEPS
+                }
+                context.startService(intent)
+            } catch (e: Exception) {
+                Log.e("ViewModel", "Failed to send reset action to StepCounterService", e)
+            }
+        }
+    }
+
+    private fun hashPin(pin: String): String {
+        val salt = ByteArray(16)
+        java.security.SecureRandom().nextBytes(salt)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").apply {
+            update(salt)
+            update(pin.toByteArray(Charsets.UTF_8))
+        }.digest()
+        val saltHex = salt.joinToString("") { "%02x".format(it) }
+        val hashHex = digest.joinToString("") { "%02x".format(it) }
+        return "sha256$$saltHex$$hashHex"
+    }
+
+    private fun verifyPin(pin: String, storedHash: String?): Boolean {
+        if (storedHash.isNullOrEmpty()) return false
+        if (!storedHash.startsWith("sha256$")) {
+            // Backward compatibility for legacy plaintext PINs
+            return storedHash == pin
+        }
+        val parts = storedHash.split("$")
+        if (parts.size != 3) return false
+        val saltHex = parts[1]
+        val expectedHex = parts[2]
+        if (saltHex.length % 2 != 0 || expectedHex.length % 2 != 0) return false
+        return try {
+            val salt = saltHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            val expected = expectedHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            val actual = java.security.MessageDigest.getInstance("SHA-256").apply {
+                update(salt)
+                update(pin.toByteArray(Charsets.UTF_8))
+            }.digest()
+            java.security.MessageDigest.isEqual(expected, actual)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun unlockApp(pin: String): Boolean {
         val settings = appLockSettingsState.value
         return if (settings != null && settings.isLockEnabled) {
-            val isCorrect = settings.pinHash == pin
+            val isCorrect = verifyPin(pin, settings.pinHash)
             if (isCorrect) {
                 _isLocked.value = false
             }
@@ -763,8 +1221,16 @@ class WomanCompanionViewModel(
         }
     }
 
-    // +++ أضيف بناءً على طلبك لتحديث حالة وتفاصيل الولادة ونصائحها +++
-    fun updateDeliveryInfo(isDelivered: Boolean, birthMethod: String?) {
+    // +++ أضيف بناءً على طلبك لتحديث حالة وتفاصيل الولادة ونصائحها وإنشاء ملف الطفل تلقائياً +++
+    fun updateDeliveryInfo(
+        isDelivered: Boolean,
+        birthMethod: String?,
+        babyName: String? = null,
+        babyGender: String? = null,
+        birthDateMillis: Long? = null,
+        birthWeightKg: Double? = null,
+        birthLengthCm: Double? = null
+    ) {
         viewModelScope.launch(coroutineExceptionHandler) {
             val existing = repository.getPregnancy()
             if (existing != null) {
@@ -772,9 +1238,31 @@ class WomanCompanionViewModel(
                     existing.copy(
                         isDelivered = isDelivered,
                         birthMethod = birthMethod ?: existing.birthMethod,
+                        babyName = babyName?.takeIf { it.isNotBlank() } ?: existing.babyName,
+                        babyGender = babyGender?.takeIf { it.isNotBlank() } ?: existing.babyGender,
                         isPregnant = !isDelivered,
                         userPhase = if (isDelivered) "period" else "pregnancy"
                     )
+                )
+            }
+            if (isDelivered) {
+                val resolvedBirthDate = birthDateMillis ?: System.currentTimeMillis()
+                val resolvedName = babyName?.takeIf { it.isNotBlank() }
+                    ?: existing?.babyName?.takeIf { it.isNotBlank() }
+                    ?: "طفلي"
+                val resolvedGender = babyGender?.takeIf { it.isNotBlank() }
+                    ?: existing?.babyGender?.takeIf { it.isNotBlank() }
+                    ?: "غير محدد"
+                saveOrUpdateBabyProfileInternal(
+                    existingId = null,
+                    pregnancyId = existing?.id,
+                    name = resolvedName,
+                    gender = resolvedGender,
+                    birthDateMillis = resolvedBirthDate,
+                    birthWeightKg = birthWeightKg,
+                    birthLengthCm = birthLengthCm,
+                    birthHeadCm = null,
+                    deliveryMethod = birthMethod ?: existing?.birthMethod
                 )
             }
         }
@@ -1059,6 +1547,7 @@ class WomanCompanionViewModel(
                     notes = notes
                 )
             )
+            notifyLocalDataSaved()
         }
     }
 
@@ -1073,11 +1562,16 @@ class WomanCompanionViewModel(
         viewModelScope.launch(coroutineExceptionHandler) {
             val today = getStartOfDay()
             val existing = repository.getWaterLogForDate(today)
+            val newAmount = (existing?.amountMl ?: 0) + amountMl
             if (existing != null) {
-                repository.insertWaterLog(existing.copy(amountMl = existing.amountMl + amountMl))
+                repository.insertWaterLog(existing.copy(amountMl = newAmount))
             } else {
-                repository.insertWaterLog(WaterLog(date = today, amountMl = amountMl))
+                repository.insertWaterLog(WaterLog(date = today, amountMl = newAmount))
             }
+            if (newAmount >= getWaterTarget()) {
+                ReminderScheduler.cancelWaterNotification(getApplication())
+            }
+            notifyLocalDataSaved()
             WomanCompanionAppWidget.updateAllWidgets(getApplication())
         }
     }
@@ -1170,6 +1664,7 @@ class WomanCompanionViewModel(
             if (finalWaterBenefit > 0) {
                 addWater(finalWaterBenefit)
             }
+            notifyLocalDataSaved()
         }
     }
 
@@ -1208,6 +1703,7 @@ class WomanCompanionViewModel(
             )
             val insertedId = repository.insertMedication(med).toInt()
             val createdMed = med.copy(id = insertedId)
+            notifyLocalDataSaved()
             ReminderScheduler.scheduleMedicationReminders(getApplication(), createdMed)
             WomanCompanionAppWidget.updateAllWidgets(getApplication())
         }
@@ -1226,6 +1722,10 @@ class WomanCompanionViewModel(
                 status = status
             )
             repository.insertMedicationAdherenceLog(log)
+            if (status == "TAKEN") {
+                ReminderScheduler.dismissDisplayedMedicationNotifications(getApplication(), medicationId)
+            }
+            notifyLocalDataSaved()
             WomanCompanionAppWidget.updateAllWidgets(getApplication())
         }
     }
@@ -1507,6 +2007,7 @@ class WomanCompanionViewModel(
                     notes = notes
                 )
             )
+            notifyLocalDataSaved()
         }
     }
 
@@ -1528,6 +2029,7 @@ class WomanCompanionViewModel(
                     notes = notes
                 )
             )
+            notifyLocalDataSaved()
         }
     }
 
@@ -1635,21 +2137,32 @@ class WomanCompanionViewModel(
         viewModelScope.launch(coroutineExceptionHandler) {
             val current = repository.getAppLockSettings()
             val finalIsDark = isDarkMode ?: current?.isDarkMode ?: true
-            val finalGitHubUrl = gitHubRepoUrl ?: current?.gitHubRepoUrl ?: "https://raw.githubusercontent.com/your_username/your_repo/main/matrix.json"
+            val resolvedGitHubUrl = (gitHubRepoUrl ?: current?.gitHubRepoUrl)
+                ?.takeIf { it.isNotBlank() && !it.contains("your_username/your_repo") }
             val finalApiKey = userApiKey ?: current?.userApiKey
+            val resolvedPinHash = when {
+                !pin.isNullOrBlank() && pin.startsWith("sha256$") -> pin
+                !pin.isNullOrBlank() -> hashPin(pin)
+                isEnabled -> current?.pinHash
+                else -> null
+            }
+            val finalLockEnabled = isEnabled && !resolvedPinHash.isNullOrEmpty()
             repository.saveAppLockSettings(
                 AppLockSettings(
-                    pinHash = pin, // For simulation simplicity, we store the pin string directly
-                    isLockEnabled = isEnabled,
+                    pinHash = resolvedPinHash,
+                    isLockEnabled = finalLockEnabled,
                     isStealthModeEnabled = isStealth,
                     companionName = companionName,
                     dailyStepTarget = dailyStepTarget,
                     isDarkMode = finalIsDark,
-                    gitHubRepoUrl = finalGitHubUrl,
+                    gitHubRepoUrl = resolvedGitHubUrl,
                     userApiKey = finalApiKey
                 )
             )
-            if (!isEnabled) {
+            sharedPrefs.edit()
+                .putBoolean(ReminderScheduler.PREF_STEALTH_MODE, isStealth)
+                .apply()
+            if (!finalLockEnabled) {
                 _isLocked.value = false
             }
         }
@@ -1714,7 +2227,7 @@ class WomanCompanionViewModel(
 
     fun getActivityAdvice(steps: Int, target: Int): Pair<String, String> {
         val preg = pregnancyState.value
-        val isPreg = preg != null
+        val isPreg = preg?.isPregnant == true
 
         if (isPreg) {
             val prog = getPregnancyProgression()
@@ -1773,7 +2286,26 @@ class WomanCompanionViewModel(
     fun factoryReset() {
         viewModelScope.launch(coroutineExceptionHandler) {
             repository.factoryReset()
+            sharedPrefs.edit().clear().apply()
+            getApplication<Application>()
+                .getSharedPreferences("dashboard_layout_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+            ReminderScheduler.scheduleDaytimeWaterReminders(getApplication(), false)
             _isLocked.value = false
+            _activeSubScreen.value = null
+            _favoriteFoods.value = emptySet()
+            _foodLogCounts.value = emptyMap()
+            _completedWorkoutsCount.value = 0
+            _workoutStreak.value = 0
+            _hasExportedBackupState.value = false
+            _hasGeneratedDoctorReportState.value = false
+            _isWaterReminderEnabled.value = false
+            _isGitHubUpdateAvailable.value = false
+            _nifasDurationDaysState.value = 40
+            _showPastPregnancyMemoriesState.value = true
+            _isUpdatesBannerDismissed.value = false
         }
     }
 
@@ -1805,7 +2337,7 @@ class WomanCompanionViewModel(
 
     // Dynamic water target: 2000ml default. If pregnant, add 500ml. Also adds extra weather-based hydration requirements.
     fun getWaterTarget(): Int =
-        WomanCompanionCalculators.getWaterTarget(pregnancyState.value != null, weatherState.value?.extraWaterMl ?: 0)
+        WomanCompanionCalculators.getWaterTarget(pregnancyState.value?.isPregnant == true, weatherState.value?.extraWaterMl ?: 0)
 
     // Dynamic nutrition target: Base 2000kcal. Adjust based on Pregnancy Trimester, BMI pre-pregnancy, and daily step goal.
     fun getCalorieTarget(): CalorieGoal {
@@ -1818,7 +2350,7 @@ class WomanCompanionViewModel(
         }
 
         val preg = pregnancyState.value
-        if (preg == null) {
+        if (preg == null || !preg.isPregnant) {
             val finalGoal = (2000 + activityBonus).coerceIn(1800, 2500)
             return CalorieGoal(
                 target = finalGoal,
@@ -1852,7 +2384,7 @@ class WomanCompanionViewModel(
     }
 
     fun getNutrientTargets(): Map<String, NutrientTarget> =
-        WomanCompanionCalculators.getNutrientTargets(pregnancyState.value != null)
+        WomanCompanionCalculators.getNutrientTargets(pregnancyState.value?.isPregnant == true)
 
     // Checking for 5-1-1 contraction warning
     fun checkContractionWarning(): Boolean {
@@ -1919,7 +2451,7 @@ class WomanCompanionViewModel(
         )
     }
 
-    // --- 💧 Smart Water Daytime Reminders Control ---
+    // --- 💧 Smart Water Daytime Reminders & Quiet Hours Control ---
     private val _isWaterReminderEnabled = MutableStateFlow(
         sharedPrefs.getBoolean("water_reminders_enabled", false)
     )
@@ -1929,6 +2461,289 @@ class WomanCompanionViewModel(
         _isWaterReminderEnabled.value = enabled
         sharedPrefs.edit().putBoolean("water_reminders_enabled", enabled).apply()
         ReminderScheduler.scheduleDaytimeWaterReminders(getApplication(), enabled)
+    }
+
+    private val _quietHoursEnabledState = MutableStateFlow(
+        sharedPrefs.getBoolean(ReminderScheduler.PREF_QUIET_HOURS_ENABLED, true)
+    )
+    val quietHoursEnabledState: StateFlow<Boolean> = _quietHoursEnabledState.asStateFlow()
+
+    private val _quietHoursStartHourState = MutableStateFlow(
+        sharedPrefs.getInt(ReminderScheduler.PREF_QUIET_HOURS_START, 22)
+    )
+    val quietHoursStartHourState: StateFlow<Int> = _quietHoursStartHourState.asStateFlow()
+
+    private val _quietHoursEndHourState = MutableStateFlow(
+        sharedPrefs.getInt(ReminderScheduler.PREF_QUIET_HOURS_END, 7)
+    )
+    val quietHoursEndHourState: StateFlow<Int> = _quietHoursEndHourState.asStateFlow()
+
+    fun setQuietHoursEnabled(enabled: Boolean) {
+        _quietHoursEnabledState.value = enabled
+        sharedPrefs.edit().putBoolean(ReminderScheduler.PREF_QUIET_HOURS_ENABLED, enabled).apply()
+    }
+
+    fun setQuietHoursRange(startHour: Int, endHour: Int) {
+        val safeStart = ((startHour % 24) + 24) % 24
+        val safeEnd = ((endHour % 24) + 24) % 24
+        _quietHoursStartHourState.value = safeStart
+        _quietHoursEndHourState.value = safeEnd
+        sharedPrefs.edit()
+            .putInt(ReminderScheduler.PREF_QUIET_HOURS_START, safeStart)
+            .putInt(ReminderScheduler.PREF_QUIET_HOURS_END, safeEnd)
+            .apply()
+    }
+
+    fun clearAllDrawerNotifications() {
+        ReminderScheduler.clearAllDrawerNotifications(getApplication())
+    }
+
+    // --- 👶 إدارة ملف الطفل ودفتر التطعيمات المصري والنمو واللبس ---
+    private suspend fun saveOrUpdateBabyProfileInternal(
+        existingId: Int?,
+        pregnancyId: Int?,
+        name: String,
+        gender: String,
+        birthDateMillis: Long,
+        birthWeightKg: Double?,
+        birthLengthCm: Double?,
+        birthHeadCm: Double?,
+        deliveryMethod: String?
+    ) {
+        val existingBaby = existingId?.let { id -> allBabyProfilesState.value.find { it.id == id } }
+        repository.deactivateAllBabies()
+        val entity = BabyProfileEntity(
+            id = existingId ?: 0,
+            pregnancyId = existingBaby?.pregnancyId ?: pregnancyId,
+            name = name.ifBlank { "طفلي" },
+            gender = gender.ifBlank { "غير محدد" },
+            birthDateMillis = birthDateMillis,
+            birthWeightKg = birthWeightKg,
+            birthLengthCm = birthLengthCm,
+            birthHeadCircumferenceCm = birthHeadCm,
+            deliveryMethod = deliveryMethod,
+            isActive = true,
+            createdAt = existingBaby?.createdAt ?: System.currentTimeMillis()
+        )
+        val savedId = repository.saveBabyProfile(entity).toInt()
+        val finalId = if (existingId != null && existingId > 0) existingId else savedId
+        val savedBaby = entity.copy(id = finalId)
+
+        if (existingId == null && (birthWeightKg != null || birthLengthCm != null || birthHeadCm != null)) {
+            repository.insertBabyGrowthLog(
+                BabyGrowthLog(
+                    babyId = finalId,
+                    dateMillis = birthDateMillis,
+                    weightKg = birthWeightKg,
+                    lengthCm = birthLengthCm,
+                    headCircumferenceCm = birthHeadCm,
+                    notes = "قياسات الولادة"
+                )
+            )
+        }
+
+        val currentVax = allBabyVaccinationsState.value.filter { it.babyId == finalId }
+        ReminderScheduler.scheduleBabyVaccinationReminders(getApplication(), savedBaby, currentVax)
+    }
+
+    fun saveBabyProfile(
+        name: String,
+        gender: String,
+        birthDateMillis: Long,
+        birthWeightKg: Double? = null,
+        birthLengthCm: Double? = null,
+        birthHeadCm: Double? = null,
+        deliveryMethod: String? = null,
+        existingId: Int? = null
+    ) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            saveOrUpdateBabyProfileInternal(
+                existingId = existingId,
+                pregnancyId = pregnancyState.value?.id,
+                name = name,
+                gender = gender,
+                birthDateMillis = birthDateMillis,
+                birthWeightKg = birthWeightKg,
+                birthLengthCm = birthLengthCm,
+                birthHeadCm = birthHeadCm,
+                deliveryMethod = deliveryMethod
+            )
+        }
+    }
+
+    fun setActiveBaby(babyId: Int) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            repository.setActiveBaby(babyId)
+        }
+    }
+
+    fun deleteBabyProfile(baby: BabyProfileEntity) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            ReminderScheduler.cancelBabyVaccinationReminders(getApplication(), baby.id)
+            repository.deleteBabyProfile(baby)
+            val remaining = allBabyProfilesState.value.filter { it.id != baby.id }
+            if (remaining.isNotEmpty() && remaining.none { it.isActive }) {
+                repository.setActiveBaby(remaining.first().id)
+            }
+        }
+    }
+
+    fun saveBabyVaccinationStatus(
+        babyId: Int,
+        vaccineCode: String,
+        isTaken: Boolean,
+        takenDateMillis: Long?,
+        healthUnitName: String?,
+        sideEffectsNotes: String?,
+        reminderEnabled: Boolean = true
+    ) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            val existing = repository.getVaccinationRecord(babyId, vaccineCode)
+            val updated = existing?.copy(
+                isTaken = isTaken,
+                takenDateMillis = if (isTaken) (takenDateMillis ?: System.currentTimeMillis()) else null,
+                healthUnitName = healthUnitName?.takeIf { it.isNotBlank() },
+                sideEffectsNotes = sideEffectsNotes?.takeIf { it.isNotBlank() },
+                reminderEnabled = reminderEnabled
+            ) ?: BabyVaccinationRecord(
+                babyId = babyId,
+                vaccineCode = vaccineCode,
+                isTaken = isTaken,
+                takenDateMillis = if (isTaken) (takenDateMillis ?: System.currentTimeMillis()) else null,
+                healthUnitName = healthUnitName?.takeIf { it.isNotBlank() },
+                sideEffectsNotes = sideEffectsNotes?.takeIf { it.isNotBlank() },
+                reminderEnabled = reminderEnabled
+            )
+            repository.saveBabyVaccination(updated)
+            notifyLocalDataSaved()
+
+            val baby = allBabyProfilesState.value.find { it.id == babyId } ?: repository.getActiveBabyProfile()
+            if (baby != null) {
+                val updatedRecords = allBabyVaccinationsState.value
+                    .filter { it.babyId == babyId && it.vaccineCode != vaccineCode } + updated
+                ReminderScheduler.scheduleBabyVaccinationReminders(getApplication(), baby, updatedRecords)
+            }
+        }
+    }
+
+    fun addBabyGrowthLog(
+        babyId: Int,
+        dateMillis: Long,
+        weightKg: Double?,
+        lengthCm: Double?,
+        headCm: Double?,
+        notes: String?
+    ) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            repository.insertBabyGrowthLog(
+                BabyGrowthLog(
+                    babyId = babyId,
+                    dateMillis = dateMillis,
+                    weightKg = weightKg,
+                    lengthCm = lengthCm,
+                    headCircumferenceCm = headCm,
+                    notes = notes?.takeIf { it.isNotBlank() }
+                )
+            )
+            notifyLocalDataSaved()
+        }
+    }
+
+    fun deleteBabyGrowthLog(log: BabyGrowthLog) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            repository.deleteBabyGrowthLog(log)
+        }
+    }
+
+    fun addBabyDailyCareLog(
+        babyId: Int,
+        careType: String,
+        durationMinutes: Int? = null,
+        amountMl: Int? = null,
+        side: String? = null,
+        notes: String? = null,
+        timestamp: Long = System.currentTimeMillis()
+    ) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            repository.insertBabyDailyCareLog(
+                BabyDailyCareLog(
+                    babyId = babyId,
+                    timestamp = timestamp,
+                    careType = careType,
+                    durationMinutes = durationMinutes,
+                    amountMl = amountMl,
+                    side = side,
+                    notes = notes?.takeIf { it.isNotBlank() }
+                )
+            )
+            notifyLocalDataSaved()
+        }
+    }
+
+    fun deleteBabyDailyCareLog(log: BabyDailyCareLog) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            repository.deleteBabyDailyCareLog(log)
+        }
+    }
+
+    fun restoreBabyGrowthLog(log: BabyGrowthLog) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            repository.insertBabyGrowthLog(log.copy(id = 0))
+        }
+    }
+
+    fun restoreBabyDailyCareLog(log: BabyDailyCareLog) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            repository.insertBabyDailyCareLog(log.copy(id = 0))
+        }
+    }
+
+    fun startBreastfeedingTimer(side: String = _breastfeedingTimerState.value.side) {
+        val now = System.currentTimeMillis()
+        sharedPrefs.edit()
+            .putBoolean("bf_timer_running", true)
+            .putString("bf_timer_side", side)
+            .putLong("bf_timer_start", now)
+            .apply()
+        _breastfeedingTimerState.value = BreastfeedingTimerState(
+            isRunning = true,
+            side = side,
+            startTimeMillis = now
+        )
+    }
+
+    fun setBreastfeedingTimerSide(side: String) {
+        sharedPrefs.edit().putString("bf_timer_side", side).apply()
+        _breastfeedingTimerState.value = _breastfeedingTimerState.value.copy(side = side)
+    }
+
+    fun cancelBreastfeedingTimer() {
+        sharedPrefs.edit()
+            .putBoolean("bf_timer_running", false)
+            .putLong("bf_timer_start", 0L)
+            .apply()
+        _breastfeedingTimerState.value = _breastfeedingTimerState.value.copy(
+            isRunning = false,
+            startTimeMillis = 0L
+        )
+    }
+
+    fun stopAndSaveBreastfeedingTimer(babyId: Int): Int {
+        val current = _breastfeedingTimerState.value
+        val elapsedSeconds = if (current.isRunning && current.startTimeMillis > 0L) {
+            ((System.currentTimeMillis() - current.startTimeMillis) / 1000L).coerceAtLeast(1L)
+        } else 0L
+        val minsToSave = ((elapsedSeconds + 59L) / 60L).toInt().coerceAtLeast(1)
+        addBabyDailyCareLog(
+            babyId = babyId,
+            careType = "FEED_BREAST",
+            durationMinutes = minsToSave,
+            amountMl = null,
+            side = current.side,
+            notes = "مؤقت مباشر"
+        )
+        cancelBreastfeedingTimer()
+        return minsToSave
     }
 
     override fun onCleared() {
@@ -1942,6 +2757,12 @@ class WomanCompanionViewModel(
         }
     }
 }
+
+data class BreastfeedingTimerState(
+    val isRunning: Boolean = false,
+    val side: String = "يمين",
+    val startTimeMillis: Long = 0L
+)
 
 // Factory Provider
 class WomanCompanionViewModelFactory(

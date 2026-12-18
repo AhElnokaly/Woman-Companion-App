@@ -126,7 +126,9 @@ object SmartMedicationScheduler {
                 title = "💊 حان وقت دواء: ${med.name}",
                 body = "$bodyText 🌸",
                 recurrence = RecurrenceType.DAILY,
-                medicationId = med.id
+                medicationId = med.id,
+                category = ReminderCategory.MEDICATION,
+                targetTab = 3
             )
         } else {
             val hours = calculateDailyDoseHours(startHour, count)
@@ -148,7 +150,9 @@ object SmartMedicationScheduler {
                     title = "💊 تذكير بدواء: ${med.name} (جرعة ${i + 1}/$count)",
                     body = "$bodyText 🌸",
                     recurrence = RecurrenceType.DAILY,
-                    medicationId = med.id
+                    medicationId = med.id,
+                    category = ReminderCategory.MEDICATION,
+                    targetTab = 3
                 )
             }
         }
@@ -163,9 +167,23 @@ object SmartMedicationScheduler {
         val now = System.currentTimeMillis()
         val intervalMillis = intervalHours * 3600 * 1000L
         val dosesPerDay = (24 / intervalHours).coerceIn(1, 12)
+        val anchorTime = med.startDate ?: Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 8)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val firstFutureTrigger = if (anchorTime > now) {
+            anchorTime
+        } else {
+            val elapsed = now - anchorTime
+            val stepsPassed = (elapsed / intervalMillis) + 1
+            anchorTime + (stepsPassed * intervalMillis)
+        }
 
         for (i in 0 until dosesPerDay) {
-            val trigger = now + ((i + 1) * intervalMillis)
+            val trigger = firstFutureTrigger + (i * intervalMillis)
             ReminderScheduler.scheduleReminder(
                 context = context,
                 id = med.id * 100 + i,
@@ -173,7 +191,9 @@ object SmartMedicationScheduler {
                 title = "💊 موعد دواء: ${med.name} (كل $intervalHours س)",
                 body = "$bodyText 🌸",
                 recurrence = RecurrenceType.DAILY,
-                medicationId = med.id
+                medicationId = med.id,
+                category = ReminderCategory.MEDICATION,
+                targetTab = 3
             )
         }
     }

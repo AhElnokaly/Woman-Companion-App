@@ -1,5 +1,6 @@
 package com.example.ui.companion
 
+import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -15,13 +16,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.BabyCareEngine
+import com.example.data.VaccineStatus
 import com.example.ui.SoftTheme
 import com.example.viewmodel.WomanCompanionViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 // ==========================================
 // 4. بانر ونافذة التحديثات والتنبيهات الذكية (Updates Banner & Smart Notifications)
@@ -70,10 +78,7 @@ fun NewFeaturesUpdatesBanner(
                     }
                 }
                 IconButton(
-                    onClick = {
-                        viewModel.dismissUpdatesBanner()
-                    },
-                    modifier = Modifier.size(32.dp)
+                    onClick = { viewModel.dismissUpdatesBanner() }
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -87,7 +92,6 @@ fun NewFeaturesUpdatesBanner(
             Spacer(modifier = Modifier.height(16.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Feature 1: Craving
                 NewFeatureItemRow(
                     emoji = "🍓",
                     title = "سجل الوحم والاشتهاء ومشاركة جوري",
@@ -100,7 +104,6 @@ fun NewFeaturesUpdatesBanner(
 
                 HorizontalDivider(color = SoftTheme.DeepSlate.copy(alpha = 0.5f), thickness = 0.5.dp)
 
-                // Feature 2: Sleep
                 NewFeatureItemRow(
                     emoji = "💤",
                     title = "محلل ومراقب النوم الذكي والأرق",
@@ -113,7 +116,6 @@ fun NewFeaturesUpdatesBanner(
 
                 HorizontalDivider(color = SoftTheme.DeepSlate.copy(alpha = 0.5f), thickness = 0.5.dp)
 
-                // Feature 3: Partner
                 NewFeatureItemRow(
                     emoji = "🔗",
                     title = "رابط الرفيق ومشاركة الشريك",
@@ -126,7 +128,6 @@ fun NewFeaturesUpdatesBanner(
 
                 HorizontalDivider(color = SoftTheme.DeepSlate.copy(alpha = 0.5f), thickness = 0.5.dp)
 
-                // Feature 4: Pharmacy
                 NewFeatureItemRow(
                     emoji = "📦",
                     title = "الصيدلية المنزلية المتقدمة وتتبع الأدوية",
@@ -139,7 +140,6 @@ fun NewFeaturesUpdatesBanner(
 
                 HorizontalDivider(color = SoftTheme.DeepSlate.copy(alpha = 0.5f), thickness = 0.5.dp)
 
-                // Feature 5: Fitness
                 NewFeatureItemRow(
                     emoji = "🧘‍♀️",
                     title = "تمارين لياقة المرأة الحامل والنفاس",
@@ -201,22 +201,17 @@ fun NewFeatureItemRow(
                     onClick = onOpen,
                     colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.MintTeal.copy(alpha = 0.18f)),
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(32.dp)
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "جربي الأداة الآن ⚡",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = SoftTheme.MintTeal,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
-                            )
+                    Text(
+                        text = "جربي الأداة الآن ⚡",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = SoftTheme.MintTeal,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
                         )
-                    }
+                    )
                 }
             }
 
@@ -237,6 +232,7 @@ data class SmartAlertItem(
     val title: String,
     val description: String,
     val actionText: String,
+    val isUrgent: Boolean = false,
     val action: () -> Int
 )
 
@@ -245,11 +241,12 @@ fun SmartAlertCard(
     item: SmartAlertItem,
     onNavigate: (Int) -> Unit
 ) {
+    val borderColor = if (item.isUrgent) SoftTheme.RedDanger.copy(alpha = 0.45f) else SoftTheme.SoftPink.copy(alpha = 0.15f)
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = SoftTheme.DeepSlate.copy(alpha = 0.35f)),
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, SoftTheme.SoftPink.copy(alpha = 0.15f))
+        border = BorderStroke(1.dp, borderColor)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -262,7 +259,7 @@ fun SmartAlertCard(
                         text = item.title,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            color = SoftTheme.SoftPink
+                            color = if (item.isUrgent) SoftTheme.RedDanger else SoftTheme.SoftPink
                         ),
                         textAlign = TextAlign.Right,
                         modifier = Modifier.fillMaxWidth()
@@ -277,11 +274,14 @@ fun SmartAlertCard(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                
+
                 Box(
                     modifier = Modifier
                         .size(42.dp)
-                        .background(SoftTheme.SoftPink.copy(alpha = 0.15f), CircleShape),
+                        .background(
+                            (if (item.isUrgent) SoftTheme.RedDanger else SoftTheme.SoftPink).copy(alpha = 0.15f),
+                            CircleShape
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(item.emoji, fontSize = 22.sp)
@@ -292,10 +292,10 @@ fun SmartAlertCard(
                 onClick = { onNavigate(item.action()) },
                 colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.MintTeal.copy(alpha = 0.2f)),
                 shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 modifier = Modifier
                     .align(Alignment.Start)
-                    .height(34.dp)
+                    .heightIn(min = 48.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -321,24 +321,154 @@ fun JouriNotificationsDialog(
     onDismiss: () -> Unit,
     onNavigateToTab: (Int) -> Unit
 ) {
+    val context = LocalContext.current
     val pregnancyState by viewModel.pregnancyState.collectAsStateWithLifecycle()
+    val activeBabyProfile by viewModel.activeBabyProfileState.collectAsStateWithLifecycle()
+    val allBabyProfiles by viewModel.allBabyProfilesState.collectAsStateWithLifecycle()
+    val allBabyVaccinations by viewModel.allBabyVaccinationsState.collectAsStateWithLifecycle()
+    val activeMedications by viewModel.activeMedicationsState.collectAsStateWithLifecycle()
+    val appointments by viewModel.appointmentsState.collectAsStateWithLifecycle()
+    val todayWater by viewModel.todayWaterLogState.collectAsStateWithLifecycle()
+    val waterTarget = viewModel.getWaterTarget()
+
     val progression = viewModel.getPregnancyProgression()
     val cycleInfo = viewModel.getCurrentCyclePhase()
 
-    var selectedTab by remember { mutableStateOf(0) } // 0 for Features, 1 for Smart Alerts
-
-    val alerts = remember(pregnancyState, progression, cycleInfo) {
+    val alerts = remember(
+        pregnancyState,
+        progression,
+        cycleInfo,
+        activeBabyProfile,
+        allBabyProfiles,
+        allBabyVaccinations,
+        activeMedications,
+        appointments,
+        todayWater,
+        waterTarget
+    ) {
         val list = mutableListOf<SmartAlertItem>()
-        
+        val now = System.currentTimeMillis()
         val preg = pregnancyState
+        val displayName = preg?.nickname?.takeIf { it.isNotBlank() }
+            ?: preg?.motherName?.takeIf { it.isNotBlank() }
+            ?: "عزيزتي"
+
+        // 1. Live Baby Compulsory Vaccines Due/Overdue
+        val targetBaby = activeBabyProfile ?: allBabyProfiles.firstOrNull()
+        if (targetBaby != null) {
+            val records = allBabyVaccinations.filter { it.babyId == targetBaby.id }
+            val dueVaccines = BabyCareEngine.computeScheduleForBaby(targetBaby.birthDateMillis, records)
+                .filter {
+                    it.def.isCompulsory && (it.status == VaccineStatus.OVERDUE || it.status == VaccineStatus.DUE_NOW)
+                }
+            if (dueVaccines.isNotEmpty()) {
+                val names = dueVaccines.take(2).joinToString("، ") { it.def.titleAr }
+                val hasOverdue = dueVaccines.any { it.status == VaccineStatus.OVERDUE }
+                list.add(
+                    SmartAlertItem(
+                        emoji = "💉",
+                        title = if (hasOverdue) {
+                            "تطعيم متأخر لـ ${targetBaby.name} (${dueVaccines.size})"
+                        } else {
+                            "تطعيم مستحق الآن لـ ${targetBaby.name} (${dueVaccines.size})"
+                        },
+                        description = "التطعيمات المطلوبة: $names. تابعي دفتر التطعيمات المصري في الوحدة الصحية.",
+                        actionText = "فتح دفتر التطعيمات 💉",
+                        isUrgent = hasOverdue,
+                        action = {
+                            viewModel.setBabyInnerTab(0)
+                            5
+                        }
+                    )
+                )
+            }
+        }
+
+        // 2. Live Upcoming Appointments (within 48 hours)
+        val fortyEightHours = 48L * 3600 * 1000L
+        val upcomingAppts = appointments
+            .filter { !it.completed && (it.dateTime - now) in 0..fortyEightHours }
+            .sortedBy { it.dateTime }
+        upcomingAppts.take(2).forEach { appt ->
+            val fmt = SimpleDateFormat("EEEE hh:mm a", Locale("ar"))
+            val docPart = appt.doctorName?.takeIf { it.isNotBlank() }?.let { " مع د. $it" } ?: ""
+            list.add(
+                SmartAlertItem(
+                    emoji = "🏥",
+                    title = "موعد قريب: ${appt.title}",
+                    description = "موعدكِ يوم ${fmt.format(Date(appt.dateTime))}$docPart. لا تنسي تحضير ملفكِ الطبي.",
+                    actionText = "عرض المواعيد 🗓️",
+                    isUrgent = (appt.dateTime - now) <= (4L * 3600 * 1000L),
+                    action = {
+                        viewModel.setActiveSubScreen("appointments")
+                        4
+                    }
+                )
+            )
+        }
+
+        // 3. Live Low Stock & Expiry Medications
+        val sevenDaysMs = 7L * 24 * 3600 * 1000L
+        val lowStockMeds = activeMedications.filter { it.remainingQuantity in 1..3 }
+        if (lowStockMeds.isNotEmpty()) {
+            val medNames = lowStockMeds.take(2).joinToString("، ") { "${it.name} (${it.remainingQuantity})" }
+            list.add(
+                SmartAlertItem(
+                    emoji = "📦",
+                    title = "تنبيه مخزون الأدوية (${lowStockMeds.size})",
+                    description = "أوشكت كمية: $medNames على النفاد. يُنصح بإعادة التعبئة قريباً.",
+                    actionText = "فتح الصيدلية المنزلية 💊",
+                    isUrgent = lowStockMeds.any { it.remainingQuantity <= 1 },
+                    action = {
+                        viewModel.setActiveSubScreen("home_pharmacy")
+                        4
+                    }
+                )
+            )
+        }
+
+        val expiringMeds = activeMedications.filter { med ->
+            med.expiryDate != null && (med.expiryDate - now) in 0..sevenDaysMs
+        }
+        if (expiringMeds.isNotEmpty()) {
+            val names = expiringMeds.take(2).joinToString("، ") { it.name }
+            list.add(
+                SmartAlertItem(
+                    emoji = "⏳",
+                    title = "أدوية قريبة الانتهاء (${expiringMeds.size})",
+                    description = "يرجى مراجعة تاريخ صلاحية: $names خلال هذا الأسبوع.",
+                    actionText = "مراجعة الصلاحية 📦",
+                    isUrgent = true,
+                    action = {
+                        viewModel.setActiveSubScreen("home_pharmacy")
+                        4
+                    }
+                )
+            )
+        }
+
+        // 4. Live Hydration Alert
+        val currentWaterMl = todayWater?.amountMl ?: 0
+        if (currentWaterMl < waterTarget) {
+            list.add(
+                SmartAlertItem(
+                    emoji = "💧",
+                    title = "الترطيب اليومي ($currentWaterMl / $waterTarget مل)",
+                    description = "يا $displayName، متبقي ${waterTarget - currentWaterMl} مل لإتمام هدفكِ الصحي من المياه اليوم.",
+                    actionText = "متابعة شرب الماء 🥤",
+                    action = { 2 }
+                )
+            )
+        }
+
+        // 5. Core Maternal Health Guidance (Dynamic Name)
         if (preg != null) {
-            // 1. Core State Advice
             if (preg.isPregnant) {
                 list.add(
                     SmartAlertItem(
                         emoji = "👶🏻",
                         title = "متابعة الحمل - الأسبوع ${progression?.weeks ?: 12}",
-                        description = "أنتِ الآن في الأسبوع ${progression?.weeks ?: 12} من الحمل. طفلكِ الجميل الآن بحجم ${progression?.comparisonName ?: "حبة تين كاملة"} ${progression?.comparisonIcon ?: "🫓"}. تذكري شرب مياه كافية والراحة والترطيب المستمر لسلامتكما اليوم 🌸",
+                        description = "أنتِ الآن في الأسبوع ${progression?.weeks ?: 12} من الحمل يا $displayName. طفلكِ الآن بحجم ${progression?.comparisonName ?: "حبة تين كاملة"} ${progression?.comparisonIcon ?: "🫓"}.",
                         actionText = "تفاصيل تقدم الحمل ⚡",
                         action = { 0 }
                     )
@@ -354,74 +484,53 @@ fun JouriNotificationsDialog(
                     )
                 )
             }
-            
-            // 2. High Blood Pressure Alert
+
             if (preg.hasHighBp) {
                 list.add(
                     SmartAlertItem(
                         emoji = "🩺",
                         title = "مراقبة هامة: ضغط الدم المرتفع ⚠️",
-                        description = "عزيزتي جميلة، سجلكِ يشير لضغط دم مرتفع. ننصحكِ بقياس الضغط الآن، والابتعاد التام عن الأطعمة الغنية بالصوديوم (الأملاح) مع شرب الكركديه البارد والراحة التامة.",
+                        description = "يا $displayName، سجلكِ يشير لضغط دم مرتفع. ننصحكِ بقياس الضغط، والابتعاد عن الأملاح مع الراحة التامة.",
                         actionText = "سجل الأعراض والضغط 🩺",
+                        isUrgent = true,
                         action = { 3 }
                     )
                 )
             }
-            
-            // 3. Low Blood Pressure Alert
+
             if (preg.hasLowBp) {
                 list.add(
                     SmartAlertItem(
                         emoji = "🥤",
                         title = "تنبيه صحي: ضغط دم منخفض",
-                        description = "عزيزتي جميلة، ننصحكِ بشرب كميات كافية من المياه لتعويض السوائل، والنهوض تدريجياً وتجنب الوقوف لفترات طويلة لتفادي أي دوار ونقص تدفق الأكسجين.",
+                        description = "يا $displayName، احرصي على شرب كميات كافية من المياه والنهوض تدريجياً لتفادي الدوار.",
                         actionText = "سجل الأعراض 🩺",
                         action = { 3 }
                     )
                 )
             }
-            
-            // 4. Diabetes Alert
+
             if (preg.hasDiabetes) {
                 list.add(
                     SmartAlertItem(
                         emoji = "🍏",
                         title = "تنبيه طبي: السكري الذكي 📈",
-                        description = "تذكري قياس السكر بعد الوجبات بساعتين وتجنب السكريات البسيطة والمشروبات الغازية. استبدليها بوجبات خفيفة غنية بالألياف كالخضار الطازجة وحبة تفاح.",
+                        description = "تذكري قياس السكر بعد الوجبات بساعتين وتجنب السكريات البسيطة واستبدالها بألياف صحية.",
                         actionText = "روتين الغذاء والتغذية 🥑",
                         action = { 2 }
                     )
                 )
             }
         }
-        
-        // 5. Daily Wellness & Deep Breathing Reminder
-        list.add(
-            SmartAlertItem(
-                emoji = "🧘‍♀️",
-                title = "جلسة تنفس عميق وصحة نفسية ✨",
-                description = "أثبتت الدراسات أن 3 دقائق من التنفس العميق والواعي تخفض هرمون الكورتيسول (الإجهاد) وتزيد تدفق الأكسجين لطفلكِ بشكل فوري وفعّال.",
-                actionText = "ابدئي تمارين اللياقة 🧘‍♀️",
-                action = { 
-                    viewModel.setActiveSubScreen("fitness")
-                    4 
-                }
-            )
-        )
 
-        // 6. Water hydration Alert
-        list.add(
-            SmartAlertItem(
-                emoji = "💧",
-                title = "تذكير الترطيب الذكي من جوري",
-                description = "شرب 8-10 أكواب من المياه يومياً يحميكِ من التعب وصداع الحمل ويساعد في تجديد السائل الأمنيوسي المحيط بالطفل باستمرار.",
-                actionText = "سجّلي شرب كوب ماء 🥤",
-                action = { 2 }
-            )
-        )
-        
         list
     }
+
+    val urgentOrLiveCount = remember(alerts) {
+        alerts.count { it.isUrgent }
+    }
+
+    var selectedTab by remember { mutableStateOf(if (urgentOrLiveCount > 0) 1 else 0) }
 
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
@@ -432,7 +541,7 @@ fun JouriNotificationsDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.75f))
+                .background(Color.Black.copy(alpha = 0.75f))
                 .clickable { onDismiss() }
                 .padding(horizontal = 16.dp, vertical = 24.dp),
             contentAlignment = Alignment.Center
@@ -461,7 +570,7 @@ fun JouriNotificationsDialog(
                             onClick = onDismiss,
                             modifier = Modifier
                                 .background(SoftTheme.DeepSlate.copy(alpha = 0.5f), CircleShape)
-                                .size(36.dp)
+                                .testTag("close_notifications_dialog_btn")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
@@ -470,20 +579,15 @@ fun JouriNotificationsDialog(
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-                        
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "مركز التنبيهات الذكي من جوري 🔔",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp,
-                                    color = SoftTheme.SoftPink
-                                )
+
+                        Text(
+                            text = "مركز التنبيهات الذكي من جوري 🔔",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = SoftTheme.SoftPink
                             )
-                        }
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -499,6 +603,7 @@ fun JouriNotificationsDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (selectedTab == 0) SoftTheme.SoftPink else Color.Transparent)
                                 .clickable { selectedTab = 0 }
@@ -506,16 +611,17 @@ fun JouriNotificationsDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "ميزات جوري الذكية 🌟",
+                                text = "ميزات جوري 🌟",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = if (selectedTab == 0) SoftTheme.TextWhite else SoftTheme.SoftGray
+                                    color = if (selectedTab == 0) Color.White else SoftTheme.SoftGray
                                 )
                             )
                         }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (selectedTab == 1) SoftTheme.SoftPink else Color.Transparent)
                                 .clickable { selectedTab = 1 }
@@ -523,16 +629,16 @@ fun JouriNotificationsDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "تنبيهاتكِ الصحية 🔔",
+                                text = "تنبيهاتكِ (${alerts.size}) 🔔",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = if (selectedTab == 1) SoftTheme.TextWhite else SoftTheme.SoftGray
+                                    color = if (selectedTab == 1) Color.White else SoftTheme.SoftGray
                                 )
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     // Content Scrollable Area
                     Box(modifier = Modifier.weight(1f)) {
@@ -543,7 +649,6 @@ fun JouriNotificationsDialog(
                                     .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
-                                // Feature 1: Craving
                                 NewFeatureItemRow(
                                     emoji = "🍓",
                                     title = "سجل الوحم والاشتهاء ومشاركة جوري",
@@ -557,7 +662,6 @@ fun JouriNotificationsDialog(
 
                                 HorizontalDivider(color = SoftTheme.DeepSlate.copy(alpha = 0.5f), thickness = 0.5.dp)
 
-                                // Feature 2: Sleep
                                 NewFeatureItemRow(
                                     emoji = "💤",
                                     title = "محلل ومراقب النوم الذكي والأرق",
@@ -571,7 +675,6 @@ fun JouriNotificationsDialog(
 
                                 HorizontalDivider(color = SoftTheme.DeepSlate.copy(alpha = 0.5f), thickness = 0.5.dp)
 
-                                // Feature 3: Partner
                                 NewFeatureItemRow(
                                     emoji = "🔗",
                                     title = "رابط الرفيق ومشاركة الشريك",
@@ -585,7 +688,6 @@ fun JouriNotificationsDialog(
 
                                 HorizontalDivider(color = SoftTheme.DeepSlate.copy(alpha = 0.5f), thickness = 0.5.dp)
 
-                                // Feature 4: Pharmacy
                                 NewFeatureItemRow(
                                     emoji = "📦",
                                     title = "الصيدلية المنزلية المتقدمة وتتبع الأدوية",
@@ -599,7 +701,6 @@ fun JouriNotificationsDialog(
 
                                 HorizontalDivider(color = SoftTheme.DeepSlate.copy(alpha = 0.5f), thickness = 0.5.dp)
 
-                                // Feature 5: Fitness
                                 NewFeatureItemRow(
                                     emoji = "🧘‍♀️",
                                     title = "تمارين لياقة المرأة الحامل والنفاس",
@@ -613,7 +714,6 @@ fun JouriNotificationsDialog(
 
                                 HorizontalDivider(color = SoftTheme.DeepSlate.copy(alpha = 0.5f), thickness = 0.5.dp)
 
-                                // Feature 6: Hospital Bag
                                 NewFeatureItemRow(
                                     emoji = "👜",
                                     title = "قائمة حقيبة الولادة الذكية",
@@ -627,7 +727,6 @@ fun JouriNotificationsDialog(
 
                                 HorizontalDivider(color = SoftTheme.DeepSlate.copy(alpha = 0.5f), thickness = 0.5.dp)
 
-                                // Feature 7: Food Safety
                                 NewFeatureItemRow(
                                     emoji = "🥑",
                                     title = "دليل سلامة الأغذية أثناء الحمل",
@@ -644,8 +743,31 @@ fun JouriNotificationsDialog(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.clearAllDrawerNotifications()
+                                        Toast.makeText(
+                                            context,
+                                            "تم مسح تنبيهات شريط الهاتف المتراكمة ✨",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("clear_drawer_notifications_btn"),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text(
+                                        "تنظيف تنبيهات شريط الهاتف المتراكمة 🧹",
+                                        fontWeight = FontWeight.Bold,
+                                        color = SoftTheme.MintTeal,
+                                        fontSize = 13.sp
+                                    )
+                                }
+
                                 alerts.forEach { item ->
                                     SmartAlertCard(
                                         item = item,
@@ -658,8 +780,6 @@ fun JouriNotificationsDialog(
                             }
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }

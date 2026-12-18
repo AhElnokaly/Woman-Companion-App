@@ -191,20 +191,23 @@ fun SettingsScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val settings by viewModel.appLockSettingsState.collectAsStateWithLifecycle()
     val savedApiKey by viewModel.apiKeyFlow.collectAsStateWithLifecycle(initialValue = null)
-    val savedBaseUrl by viewModel.apiBaseUrlFlow.collectAsStateWithLifecycle(initialValue = "https://generativelanguage.googleapis.com/")
-    val savedModelName by viewModel.modelNameFlow.collectAsStateWithLifecycle(initialValue = "gemini-3.5-flash")
+    val savedBaseUrl by viewModel.apiBaseUrlFlow.collectAsStateWithLifecycle(initialValue = com.example.data.ApiKeyRepository.DEFAULT_BASE_URL)
+    val savedModelName by viewModel.modelNameFlow.collectAsStateWithLifecycle(initialValue = com.example.data.ApiKeyRepository.DEFAULT_MODEL)
     val nifasDurationDays by viewModel.nifasDurationDaysState.collectAsStateWithLifecycle()
     val showPastPregnancyMemories by viewModel.showPastPregnancyMemoriesState.collectAsStateWithLifecycle()
+    val apiKeyTestStatus by viewModel.apiKeyTestStatus.collectAsStateWithLifecycle()
+    val jouriMemory by viewModel.jouriMemoryState.collectAsStateWithLifecycle()
+    val isJouriEvolving by viewModel.isJouriEvolvingState.collectAsStateWithLifecycle()
 
     var pinCodeInput by remember { mutableStateOf("") }
     var isLockEnabled by remember { mutableStateOf(false) }
     var isStealthEnabled by remember { mutableStateOf(false) }
     var companionNameInput by remember { mutableStateOf("جوري") }
     var stepTargetInput by remember { mutableStateOf("6000") }
-    var gitHubUrlInput by remember { mutableStateOf("https://raw.githubusercontent.com/your_username/your_repo/main/matrix.json") }
+    var gitHubUrlInput by remember { mutableStateOf("") }
     var userApiKeyInput by remember { mutableStateOf("") }
-    var userApiBaseUrlInput by remember { mutableStateOf("https://generativelanguage.googleapis.com/") }
-    var userModelNameInput by remember { mutableStateOf("gemini-3.5-flash") }
+    var userApiBaseUrlInput by remember { mutableStateOf(com.example.data.ApiKeyRepository.DEFAULT_BASE_URL) }
+    var userModelNameInput by remember { mutableStateOf(com.example.data.ApiKeyRepository.DEFAULT_MODEL) }
     var isDarkModeLocal by remember { mutableStateOf(true) }
     var isApiKeySavedShow by remember { mutableStateOf(false) }
 
@@ -230,10 +233,12 @@ fun SettingsScreen(
         settings?.let {
             isLockEnabled = it.isLockEnabled
             isStealthEnabled = it.isStealthModeEnabled
-            pinCodeInput = it.pinHash ?: ""
+            pinCodeInput = ""
             companionNameInput = it.companionName
             stepTargetInput = it.dailyStepTarget.toString()
-            gitHubUrlInput = it.gitHubRepoUrl ?: "https://raw.githubusercontent.com/your_username/your_repo/main/matrix.json"
+            gitHubUrlInput = it.gitHubRepoUrl
+                ?.takeIf { url -> !url.contains("your_username/your_repo") }
+                ?: ""
             isDarkModeLocal = it.isDarkMode
         }
     }
@@ -323,21 +328,176 @@ fun SettingsScreen(
                 }
             }
 
-            // Gemini API Key Card
+            // Quiet Hours & Notification Control Card (ساعات الهدوء ومنع التراكم)
+            val quietEnabled by viewModel.quietHoursEnabledState.collectAsStateWithLifecycle()
+            val quietStart by viewModel.quietHoursStartHourState.collectAsStateWithLifecycle()
+            val quietEnd by viewModel.quietHoursEndHourState.collectAsStateWithLifecycle()
+            val waterReminderEnabled by viewModel.isWaterReminderEnabled.collectAsStateWithLifecycle()
+
             Card(
                 colors = CardDefaults.cardColors(containerColor = SoftTheme.CardSlate),
                 shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().testTag("quiet_hours_settings_card"),
+                border = BorderStroke(1.dp, SoftTheme.SoftPink.copy(alpha = 0.25f))
             ) {
                 Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("إعدادات مفتاح Gemini AI (الأمان والحماية) 🔑", fontWeight = FontWeight.Bold, color = SoftTheme.SoftPink)
-                    Text("يمكنك هنا إضافة أو تعديل مفتاح Gemini API الخاص بك لتشغيل المساعد الذكي بكل خصوصية، وسيتم حفظه مشفراً بالكامل داخل الجهاز.", style = MaterialTheme.typography.bodySmall, color = SoftTheme.SoftGray)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("ساعات الهدوء وتنظيم الإشعارات 🌙", fontWeight = FontWeight.Bold, color = SoftTheme.SoftPink)
+                            Text(
+                                "منع تذكيرات الماء والصيدلية والملخص الأسبوعي من إزعاجكِ ليلاً (مع إبقاء منبهات الأدوية والمواعيد الهامة).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SoftTheme.SoftGray
+                            )
+                        }
+                        Switch(
+                            checked = quietEnabled,
+                            onCheckedChange = { viewModel.setQuietHoursEnabled(it) },
+                            modifier = Modifier.testTag("quiet_hours_toggle")
+                        )
+                    }
+
+                    if (quietEnabled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val nextStart = if (quietStart >= 23) 20 else quietStart + 1
+                                    viewModel.setQuietHoursRange(nextStart, quietEnd)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("quiet_hours_start_btn"),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("يبدأ: ${quietStart}:00", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val nextEnd = if (quietEnd >= 10) 5 else quietEnd + 1
+                                    viewModel.setQuietHoursRange(quietStart, nextEnd)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("quiet_hours_end_btn"),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("ينتهي: ${quietEnd}:00", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = SoftTheme.DeepSlate.copy(alpha = 0.5f), thickness = 0.5.dp)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("تذكيرات شرب الماء الذكية 💧", fontWeight = FontWeight.SemiBold, color = SoftTheme.TextWhite)
+                            Text(
+                                "إشعار واحد متجدد نهاراً يتوقف تلقائياً بمجرد إتمام هدفكِ اليومي.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SoftTheme.SoftGray
+                            )
+                        }
+                        Switch(
+                            checked = waterReminderEnabled,
+                            onCheckedChange = { viewModel.toggleWaterReminders(it) },
+                            modifier = Modifier.testTag("settings_water_reminders_toggle")
+                        )
+                    }
+                }
+            }
+
+            // Gemini API Key & Streaming Speed Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SoftTheme.CardSlate),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth().testTag("gemini_api_settings_card"),
+                border = BorderStroke(1.dp, SoftTheme.SoftPink.copy(alpha = 0.28f))
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("إعدادات Gemini AI السريع ⚡🔑", fontWeight = FontWeight.Bold, color = SoftTheme.SoftPink)
+                        Text(
+                            text = if (!savedApiKey.isNullOrBlank()) "مفعّل ومشفّر ✅" else "وضع محلي",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (!savedApiKey.isNullOrBlank()) SoftTheme.MintTeal else SoftTheme.SoftGray
+                        )
+                    }
+                    Text(
+                        "أدخلي مفتاح Google AI Studio لتشغيل الردود السحابية المتدفقة (Streaming) والتحليل التكيفي في الخلفية. يُحفظ المفتاح مشفراً بالكامل على جهازكِ.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SoftTheme.SoftGray
+                    )
 
                     OutlinedTextField(
                         value = userApiKeyInput,
-                        onValueChange = { userApiKeyInput = it },
-                        label = { Text("مفتاح Gemini API Key (AI_STUDIO_KEY)") },
+                        onValueChange = {
+                            userApiKeyInput = it
+                            isApiKeySavedShow = false
+                            viewModel.clearApiTestStatus()
+                        },
+                        label = { Text("مفتاح Gemini API Key") },
+                        placeholder = { Text("AIza...") },
+                        modifier = Modifier.fillMaxWidth().testTag("gemini_api_key_input"),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+
+                    Text(
+                        "اختاري الموديل المفضّل (مع التحويل الاحتياطي التلقائي):",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SoftTheme.SoftGray
+                    )
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "gemini-2.5-flash" to "2.5 Flash (الأسرع) ⚡",
+                            "gemini-2.5-flash-lite" to "2.5 Lite 🪶",
+                            "gemini-2.5-pro" to "2.5 Pro 🧠"
+                        ).forEach { (modelId, label) ->
+                            FilterChip(
+                                selected = userModelNameInput.trim().equals(modelId, ignoreCase = true),
+                                onClick = {
+                                    userModelNameInput = modelId
+                                    isApiKeySavedShow = false
+                                    viewModel.clearApiTestStatus()
+                                },
+                                label = { Text(label, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = SoftTheme.SoftPink,
+                                    selectedLabelColor = androidx.compose.ui.graphics.Color.White,
+                                    containerColor = SoftTheme.DeepSlate,
+                                    labelColor = SoftTheme.TextWhite
+                                ),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = userModelNameInput,
+                        onValueChange = { userModelNameInput = it },
+                        label = { Text("اسم الموديل (الافتراضي: gemini-2.5-flash)") },
+                        modifier = Modifier.fillMaxWidth().testTag("gemini_model_input"),
                         singleLine = true
                     )
 
@@ -349,27 +509,182 @@ fun SettingsScreen(
                         singleLine = true
                     )
 
-                    OutlinedTextField(
-                        value = userModelNameInput,
-                        onValueChange = { userModelNameInput = it },
-                        label = { Text("اسم الموديل (مثال: gemini-3.5-flash)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-
                     Button(
                         onClick = {
-                            viewModel.saveApiKey(userApiKeyInput, userApiBaseUrlInput, userModelNameInput)
-                            isApiKeySavedShow = true
+                            isApiKeySavedShow = false
+                            viewModel.testAndSaveApiKey(userApiKeyInput, userApiBaseUrlInput, userModelNameInput)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.SoftPink),
-                        modifier = Modifier.fillMaxWidth()
+                        enabled = apiKeyTestStatus != "testing",
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SoftTheme.SoftPink,
+                            contentColor = androidx.compose.ui.graphics.Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("test_and_save_api_btn")
                     ) {
-                        Text("حفظ المفتاح والموديل 💾")
+                        if (apiKeyTestStatus == "testing") {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = androidx.compose.ui.graphics.Color.White
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("جاري فحص الاتصال...", fontWeight = FontWeight.Bold)
+                        } else {
+                            Text("اختبار وحفظ المفتاح ⚡", fontWeight = FontWeight.Bold)
+                        }
                     }
 
-                    if (isApiKeySavedShow) {
-                        Text("تم حفظ المفتاح والموديل بنجاح مشفراً! ✨", color = SoftTheme.MintTeal, style = MaterialTheme.typography.bodySmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.saveApiKey(userApiKeyInput, userApiBaseUrlInput, userModelNameInput)
+                                isApiKeySavedShow = true
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("حفظ فقط 💾", fontSize = 12.sp, color = SoftTheme.TextWhite)
+                        }
+                        if (!savedApiKey.isNullOrBlank() || userApiKeyInput.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    userApiKeyInput = ""
+                                    isApiKeySavedShow = false
+                                    viewModel.clearApiKey()
+                                    Toast.makeText(context, "تم مسح المفتاح المحفوظ", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("مسح المفتاح", fontSize = 12.sp, color = SoftTheme.RedDanger)
+                            }
+                        }
+                    }
+
+                    when {
+                        apiKeyTestStatus == "success" -> {
+                            Text(
+                                "تم فحص الاتصال وحفظ المفتاح والموديل بنجاح مشفراً! ✅✨",
+                                color = SoftTheme.MintTeal,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        apiKeyTestStatus?.startsWith("error:") == true -> {
+                            Text(
+                                apiKeyTestStatus!!.removePrefix("error:").trim(),
+                                color = SoftTheme.RedDanger,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        isApiKeySavedShow -> {
+                            Text(
+                                "تم حفظ الإعدادات محلياً مشفرة! ✨",
+                                color = SoftTheme.MintTeal,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Jouri Background Learning & Memory Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SoftTheme.CardSlate),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth().testTag("jouri_learning_settings_card"),
+                border = BorderStroke(1.dp, SoftTheme.MintTeal.copy(alpha = 0.35f))
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("تطور ذكاء جوري في الخلفية 🧠", fontWeight = FontWeight.Bold, color = SoftTheme.MintTeal)
+                        Text(
+                            text = "الجيل #${jouriMemory.learningGeneration}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SoftTheme.SoftPink
+                        )
+                    }
+                    Text(
+                        "تتعلّم جوري تلقائياً كلما سجّلتِ بيانات جديدة (الماء، النوم، الأعراض، الأدوية، القياسات، ورعاية الطفل) لتكتشف الارتباطات وتخصّص نصائحها لكِ.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SoftTheme.SoftGray
+                    )
+                    Text(
+                        text = "• السجلات المحلّلة: ${jouriMemory.totalAnalyzedRecords} سجل | الماء: ${jouriMemory.avgWaterMl7d} مل/يوم | النوم: ${String.format(java.util.Locale.US, "%.1f", jouriMemory.avgSleepHours7d)} س",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SoftTheme.TextWhite
+                    )
+                    if (jouriMemory.discoveredPatterns.isNotEmpty()) {
+                        jouriMemory.discoveredPatterns.take(3).forEach { pattern ->
+                            Text(
+                                text = "• $pattern",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SoftTheme.SoftGray
+                            )
+                        }
+                    }
+                    if (!jouriMemory.cloudAdaptiveAdvice.isNullOrBlank()) {
+                        Text(
+                            text = "✨ خلاصة التطور: ${jouriMemory.cloudAdaptiveAdvice}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SoftTheme.MintTeal
+                        )
+                    }
+                    jouriMemory.suggestedNotificationTuning?.let { tuningTip ->
+                        Surface(
+                            color = SoftTheme.DeepSlate.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, SoftTheme.SoftPink.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "🔔 توصية جوري للتنبيهات: $tuningTip",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = SoftTheme.TextWhite
+                                )
+                                Button(
+                                    onClick = {
+                                        val msg = viewModel.applyJouriNotificationRecommendation()
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.SoftPink),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("apply_jouri_notif_tuning_btn"),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("تطبيق توصية جوري للتنبيهات 🔔", fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.triggerJouriEvolutionNow() },
+                        enabled = !isJouriEvolving,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("refresh_jouri_learning_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (isJouriEvolving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = SoftTheme.MintTeal
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("جاري تحليل البيانات الجديدة...", fontWeight = FontWeight.Bold, color = SoftTheme.MintTeal)
+                        } else {
+                            Text("تحديث التحليل التطوري الآن 🔄", fontWeight = FontWeight.Bold, color = SoftTheme.MintTeal)
+                        }
                     }
                 }
             }
@@ -398,8 +713,16 @@ fun SettingsScreen(
                     if (isLockEnabled) {
                         OutlinedTextField(
                             value = pinCodeInput,
-                            onValueChange = { if (it.length <= 4) pinCodeInput = it },
+                            onValueChange = { if (it.length <= 4 && it.all { ch -> ch.isDigit() }) pinCodeInput = it },
                             label = { Text("رمز المرور PIN (4 أرقام)") },
+                            placeholder = {
+                                if (!settings?.pinHash.isNullOrEmpty()) {
+                                    Text("•••• (محفوظ — أدخلي 4 أرقام لتغييره)")
+                                } else {
+                                    Text("أدخلي 4 أرقام")
+                                }
+                            },
+                            visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
@@ -423,16 +746,28 @@ fun SettingsScreen(
 
                     Button(
                         onClick = {
-                            viewModel.configureAppLock(
-                                pin = pinCodeInput.ifEmpty { null },
-                                isEnabled = isLockEnabled,
-                                isStealth = isStealthEnabled
-                            )
+                            val existingHash = settings?.pinHash
+                            if (isLockEnabled && pinCodeInput.length != 4 && (pinCodeInput.isNotEmpty() || existingHash.isNullOrEmpty())) {
+                                Toast.makeText(context, "يرجى إدخال رمز PIN مكون من 4 أرقام", Toast.LENGTH_SHORT).show()
+                            } else {
+                                viewModel.configureAppLock(
+                                    pin = pinCodeInput.ifEmpty { existingHash },
+                                    isEnabled = isLockEnabled,
+                                    isStealth = isStealthEnabled,
+                                    companionName = companionNameInput,
+                                    dailyStepTarget = stepTargetInput.toIntOrNull() ?: 6000,
+                                    gitHubRepoUrl = gitHubUrlInput.ifBlank { null }
+                                )
+                                Toast.makeText(context, "تم حفظ إعدادات الأمان 🔒", Toast.LENGTH_SHORT).show()
+                            }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.SoftPink),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SoftTheme.SoftPink,
+                            contentColor = androidx.compose.ui.graphics.Color.White
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("حفظ إعدادات الأمان")
+                        Text("حفظ إعدادات الأمان", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -466,17 +801,21 @@ fun SettingsScreen(
                     Button(
                         onClick = {
                             viewModel.configureAppLock(
-                                pin = pinCodeInput.ifEmpty { null },
+                                pin = pinCodeInput.ifEmpty { settings?.pinHash },
                                 isEnabled = isLockEnabled,
                                 isStealth = isStealthEnabled,
                                 companionName = companionNameInput,
                                 dailyStepTarget = stepTargetInput.toIntOrNull() ?: 6000
                             )
+                            Toast.makeText(context, "تم حفظ التخصيص بنجاح 🌸", Toast.LENGTH_SHORT).show()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.SoftPink),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SoftTheme.SoftPink,
+                            contentColor = androidx.compose.ui.graphics.Color.White
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("حفظ التخصيص")
+                        Text("حفظ التخصيص", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -499,6 +838,7 @@ fun SettingsScreen(
                         value = gitHubUrlInput,
                         onValueChange = { gitHubUrlInput = it },
                         label = { Text("رابط ملف matrix.json (Raw JSON)") },
+                        placeholder = { Text("https://raw.githubusercontent.com/user/repo/main/matrix.json") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -506,19 +846,19 @@ fun SettingsScreen(
                     Button(
                         onClick = {
                             viewModel.configureAppLock(
-                                pin = pinCodeInput.ifEmpty { null },
+                                pin = pinCodeInput.ifEmpty { settings?.pinHash },
                                 isEnabled = isLockEnabled,
                                 isStealth = isStealthEnabled,
                                 companionName = companionNameInput,
                                 dailyStepTarget = stepTargetInput.toIntOrNull() ?: 6000,
-                                gitHubRepoUrl = gitHubUrlInput
+                                gitHubRepoUrl = gitHubUrlInput.ifBlank { null }
                             )
                             viewModel.syncJouriMatrix()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.MintTeal),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("مزامنة الآن من GitHub 🔄", color = SoftTheme.DeepSlate, fontWeight = FontWeight.Bold)
+                        Text("مزامنة الآن من GitHub 🔄", color = androidx.compose.ui.graphics.Color.Black, fontWeight = FontWeight.Bold)
                     }
 
                     if (syncStatus != null) {
@@ -764,11 +1104,17 @@ fun SettingsScreen(
                     )
 
                     Button(
-                        onClick = { viewModel.factoryReset() },
-                        colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.RedDanger),
+                        onClick = {
+                            viewModel.factoryReset()
+                            onNavigateBack()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SoftTheme.RedDanger,
+                            contentColor = androidx.compose.ui.graphics.Color.White
+                        ),
                         modifier = Modifier.fillMaxWidth().testTag("factory_reset_btn")
                     ) {
-                        Text("مسح كافة البيانات نهائياً")
+                        Text("مسح كافة البيانات نهائياً", fontWeight = FontWeight.Bold)
                     }
                 }
             }

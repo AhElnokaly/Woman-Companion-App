@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,8 +37,9 @@ fun ModernHealthHeader(
     userName: String?,
     onAvatarClick: () -> Unit = {},
     onNotificationsClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {},
     onToggleTheme: () -> Unit = {},
-    hasUnreadNotifications: Boolean = true,
+    hasUnreadNotifications: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val displayName = if (!userName.isNullOrBlank()) userName else "جميلة"
@@ -52,6 +53,7 @@ fun ModernHealthHeader(
     ) {
         // --- Start Side (Right in Arabic RTL): User Avatar & Greeting ---
         Row(
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -82,7 +84,8 @@ fun ModernHealthHeader(
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
                             color = SoftTheme.TextPrimary
-                        )
+                        ),
+                        maxLines = 1
                     )
                     Text(text = "🌿", fontSize = 14.sp)
                 }
@@ -98,39 +101,30 @@ fun ModernHealthHeader(
             }
         }
 
-        // --- End Side (Left in Arabic RTL): LifeCompanion Brand & Notification Icon ---
+        // --- End Side (Left in Arabic RTL): Settings, Theme & Notification Icon ---
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column(horizontalAlignment = Alignment.End) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text(
-                        text = "LifeCompanion",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = SoftTheme.EmeraldPrimary
-                        )
-                    )
+            Surface(
+                onClick = onSettingsClick,
+                shape = CircleShape,
+                color = SoftTheme.CardBg,
+                border = androidx.compose.foundation.BorderStroke(1.dp, SoftTheme.CardBorder),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(40.dp)
+                    .testTag("dashboard_settings_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Default.Favorite,
-                        contentDescription = null,
-                        tint = SoftTheme.EmeraldPrimary,
-                        modifier = Modifier.size(13.dp)
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "الإعدادات",
+                        tint = SoftTheme.TextSecondaryMuted,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                Text(
-                    text = "Health",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.sp,
-                        color = SoftTheme.TealDark
-                    )
-                )
             }
 
             // Theme Mode Toggle Button (Dark / Light)
@@ -141,6 +135,7 @@ fun ModernHealthHeader(
                 border = androidx.compose.foundation.BorderStroke(1.dp, SoftTheme.CardBorder),
                 shadowElevation = 2.dp,
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .size(40.dp)
                     .testTag("top_theme_toggle_button")
             ) {
@@ -162,6 +157,7 @@ fun ModernHealthHeader(
                     border = androidx.compose.foundation.BorderStroke(1.dp, SoftTheme.CardBorder),
                     shadowElevation = 2.dp,
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .size(40.dp)
                         .testTag("top_notifications_button")
                 ) {

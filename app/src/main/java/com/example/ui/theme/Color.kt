@@ -12,14 +12,18 @@ import androidx.compose.ui.graphics.Color
  */
 object Primitives {
     // --- Dark Mode / Cosmic Night Palette ---
-    val CosmicNavy = Color(0xFF11151E)     // Deepest canvas background
-    val MidnightSlate = Color(0xFF1A1F2B)  // Standard card background
-    val ElevatedSlate = Color(0xFF242C3C)  // Sub-cards and active inputs
-    val LightPinkGlow = Color(0xFFFFB3C6)  // Delicate highlights
-    val VibrantRoseDark = Color(0xFFFA809F) // Glowing primary accent
-    val CoralRoseDark = Color(0xFFF0527F)  // Deep intense accent
-    val OceanMintDark = Color(0xFF00C0A5)  // Tranquil secondary accent
-    val SeafoamMintDark = Color(0xFF80E0D2) // Soft secondary highlight
+    val CosmicNavy = Color(0xFF10151D)      // Deepest canvas background
+    val MidnightSlate = Color(0xFF18202C)   // Standard card background
+    val ElevatedSlate = Color(0xFF222B3B)   // Sub-cards and active inputs
+    val SlateBorderDark = Color(0xFF2C3649) // Subtle neutral card border (lets alerts stand out)
+    val OffWhiteDark = Color(0xFFF1F5F3)    // Crisp accessible primary text
+    val EmeraldMintDark = Color(0xFF2CD4B0) // Unified primary emerald accent for dark mode
+    val OceanMintDark = Color(0xFF00BFA5)   // Deep tranquil emerald
+    val SeafoamMintDark = Color(0xFF80E0D2) // Soft mint highlight
+    val SoftRoseDark = Color(0xFFF48FB1)    // Gentle warm maternal rose secondary accent
+    val LightPinkGlow = Color(0xFFFFD1E0)   // Delicate rose highlights
+    val VibrantRoseDark = SoftRoseDark      // Backwards-compatible alias
+    val CoralRoseDark = Color(0xFFEC6A94)   // Deeper warm rose accent
     
     // --- Light Mode / Rose Blossom Palette ---
     val BlossomCream = Color(0xFFF6FAF8)   // Fresh soft ivory mint tinted off-white
@@ -33,11 +37,11 @@ object Primitives {
     val EmeraldTealLight = Color(0xFF00A884) // Bright active state green
     
     // --- Shared / Status Palette ---
-    val AmberWarningDark = Color(0xFFFFC107)
+    val AmberWarningDark = Color(0xFFFFCA28)
     val AmberWarningLight = Color(0xFFF57C00)
     val RedErrorDark = Color(0xFFEF5350)
     val RedErrorLight = Color(0xFFD32F2F)
-    val NeutralGrayDark = Color(0xFF8E9AA7)
+    val NeutralGrayDark = Color(0xFF94A3B3)
     val NeutralGrayLight = Color(0xFF546E7A)
 }
 
@@ -63,18 +67,18 @@ interface SemanticPalette {
 }
 
 class DarkSemanticPalette : SemanticPalette {
-    override val primary = Primitives.VibrantRoseDark
-    override val secondary = Primitives.OceanMintDark
-    override val tertiary = Primitives.LightPinkGlow
+    override val primary = Primitives.EmeraldMintDark
+    override val secondary = Primitives.SoftRoseDark
+    override val tertiary = Primitives.SeafoamMintDark
     override val background = Primitives.CosmicNavy
     override val surface = Primitives.MidnightSlate
     override val innerSurface = Primitives.ElevatedSlate
-    override val textPrimary = Primitives.LightPinkGlow
+    override val textPrimary = Primitives.OffWhiteDark
     override val textSecondary = Primitives.NeutralGrayDark
     override val warning = Primitives.AmberWarningDark
     override val error = Primitives.RedErrorDark
     override val accentBrush = Brush.verticalGradient(
-        colors = listOf(Primitives.VibrantRoseDark, Primitives.CoralRoseDark)
+        colors = listOf(Primitives.EmeraldMintDark, Primitives.OceanMintDark)
     )
 }
 
@@ -107,9 +111,9 @@ object AppLayers {
     fun getBaseCanvas(isDark: Boolean): Brush {
         return Brush.verticalGradient(
             colors = if (isDark) {
-                listOf(Primitives.CosmicNavy, Color(0xFF090B10))
+                listOf(Primitives.CosmicNavy, Color(0xFF0A0E14))
             } else {
-                listOf(Primitives.BlossomCream, Color(0xFFEBF0F6))
+                listOf(Primitives.BlossomCream, Color(0xFFECF4F1))
             }
         )
     }
@@ -129,7 +133,7 @@ object AppLayers {
     // --- Layer 3: Accent Highlights & Interactive Elements ---
     // Glowing borders, primary buttons, ripple colors, selected indicators.
     fun getInteractiveAccent(isDark: Boolean): Color {
-        return if (isDark) Primitives.VibrantRoseDark else Primitives.PassionRoseLight
+        return if (isDark) Primitives.EmeraldMintDark else Primitives.PassionRoseLight
     }
 }
 

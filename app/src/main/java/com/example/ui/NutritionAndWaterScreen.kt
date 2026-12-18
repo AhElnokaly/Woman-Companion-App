@@ -19,7 +19,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.NutritionSkeletonLoader
 import com.example.ui.nutrition.NutritionAddMealDialog
 import com.example.ui.nutrition.NutritionCalorieTargetCard
 import com.example.ui.nutrition.NutritionNutrientBalanceCard
@@ -33,6 +39,7 @@ fun NutritionAndWaterScreen(
 ) {
     val waterLog by viewModel.todayWaterLogState.collectAsStateWithLifecycle()
     val nutritionLogs by viewModel.todayNutritionLogsState.collectAsStateWithLifecycle()
+    val isNutritionDataLoaded by viewModel.isNutritionDataLoaded.collectAsStateWithLifecycle()
     val weatherInfo by viewModel.weatherState.collectAsStateWithLifecycle()
 
     val baseTargetWater = viewModel.getWaterTarget()
@@ -45,6 +52,18 @@ fun NutritionAndWaterScreen(
     val currentWaterAmount = waterLog?.amountMl ?: 0
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        AnimatedContent(
+            targetState = isNutritionDataLoaded,
+            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
+            label = "nutrition_load_transition"
+        ) { loaded ->
+            if (!loaded) {
+                NutritionSkeletonLoader(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                )
+            } else {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -225,6 +244,8 @@ fun NutritionAndWaterScreen(
                         }
                     }
                 }
+            }
+        }
             }
         }
     }

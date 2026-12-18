@@ -30,19 +30,19 @@ object SoftTheme {
         get() = if (isDark) Primitives.LightPinkGlow else ModernHealthTokens.WomenPinkBg
 
     val SoftPink: Color
-        get() = if (isDark) Primitives.VibrantRoseDark else ModernHealthTokens.WomenPink
+        get() = if (isDark) Primitives.SoftRoseDark else ModernHealthTokens.WomenPink
 
     val PrimaryPink: Color
-        get() = if (isDark) Primitives.VibrantRoseDark else ModernHealthTokens.WomenPink
+        get() = if (isDark) Primitives.SoftRoseDark else ModernHealthTokens.WomenPink
 
     val CardBorder: Color
-        get() = if (isDark) Color(0x33FA809F) else ModernHealthTokens.CardBorderLight
+        get() = if (isDark) Primitives.SlateBorderDark else ModernHealthTokens.CardBorderLight
 
     val DeepPink: Color
         get() = if (isDark) Primitives.CoralRoseDark else ModernHealthTokens.WomenPinkDark
 
     val MintTeal: Color
-        get() = if (isDark) Primitives.OceanMintDark else ModernHealthTokens.PrimaryEmerald
+        get() = if (isDark) Primitives.EmeraldMintDark else ModernHealthTokens.PrimaryEmerald
 
     val SoftTeal: Color
         get() = if (isDark) Primitives.SeafoamMintDark else ModernHealthTokens.PrimaryTeal
@@ -57,19 +57,19 @@ object SoftTheme {
         get() = if (isDark) Primitives.NeutralGrayDark else ModernHealthTokens.TextSecondary
 
     val PregnancyPurple: Color
-        get() = if (isDark) Color(0xFFBA68C8) else ModernHealthTokens.SleepPurple
+        get() = if (isDark) Color(0xFFCE93D8) else ModernHealthTokens.SleepPurple
 
     val SoftPurple: Color
-        get() = if (isDark) Color(0xFFBA68C8) else ModernHealthTokens.SleepPurple
+        get() = if (isDark) Color(0xFFCE93D8) else ModernHealthTokens.SleepPurple
 
     val WarmCoral: Color
-        get() = if (isDark) Color(0xFFFF8A65) else ModernHealthTokens.FoodOrange
+        get() = if (isDark) Color(0xFFFFAB91) else ModernHealthTokens.FoodOrange
 
     val NifasRose: Color
-        get() = if (isDark) Color(0xFFFF80AB) else ModernHealthTokens.WomenPink
+        get() = if (isDark) Primitives.SoftRoseDark else ModernHealthTokens.WomenPink
 
     val TextWhite: Color
-        get() = if (isDark) Color(0xFFF5F6F8) else ModernHealthTokens.TextPrimaryDark
+        get() = if (isDark) Primitives.OffWhiteDark else ModernHealthTokens.TextPrimaryDark
 
     val BackgroundBrush: Brush
         get() = AppLayers.getBaseCanvas(isDark)
@@ -77,25 +77,25 @@ object SoftTheme {
     // --- Modern Health & Wellness Tokens ---
     val CanvasBg: Color get() = if (isDark) Primitives.CosmicNavy else ModernHealthTokens.CanvasBackground
     val CardBg: Color get() = if (isDark) Primitives.MidnightSlate else ModernHealthTokens.CardWhite
-    val EmeraldPrimary: Color get() = ModernHealthTokens.PrimaryEmerald
-    val TealDark: Color get() = ModernHealthTokens.PrimaryTeal
-    val MintAccent: Color get() = if (isDark) Color(0xFF1B3B36) else ModernHealthTokens.AccentMint
-    val MintAccentBorder: Color get() = if (isDark) Color(0xFF2E635B) else ModernHealthTokens.AccentMintBorder
+    val EmeraldPrimary: Color get() = if (isDark) Primitives.EmeraldMintDark else ModernHealthTokens.PrimaryEmerald
+    val TealDark: Color get() = if (isDark) Primitives.OceanMintDark else ModernHealthTokens.PrimaryTeal
+    val MintAccent: Color get() = if (isDark) Color(0xFF163530) else ModernHealthTokens.AccentMint
+    val MintAccentBorder: Color get() = if (isDark) Color(0xFF285C53) else ModernHealthTokens.AccentMintBorder
 
-    // Category Colors
-    val WaterBlue: Color get() = ModernHealthTokens.WaterBlue
-    val WaterBg: Color get() = if (isDark) Color(0xFF152A38) else ModernHealthTokens.WaterBg
-    val FoodOrange: Color get() = ModernHealthTokens.FoodOrange
-    val FoodBg: Color get() = if (isDark) Color(0xFF382914) else ModernHealthTokens.FoodBg
-    val SleepPurple: Color get() = ModernHealthTokens.SleepPurple
-    val SleepBg: Color get() = if (isDark) Color(0xFF222038) else ModernHealthTokens.SleepBg
-    val SymptomsPurple: Color get() = ModernHealthTokens.SymptomsPurple
-    val SymptomsBg: Color get() = if (isDark) Color(0xFF321935) else ModernHealthTokens.SymptomsBg
-    val WomenPinkColor: Color get() = ModernHealthTokens.WomenPink
-    val WomenPinkBgColor: Color get() = if (isDark) Color(0xFF381827) else ModernHealthTokens.WomenPinkBg
-    val JouriTurquoise: Color get() = ModernHealthTokens.JouriTurquoise
-    val JouriBg: Color get() = if (isDark) Color(0xFF163330) else ModernHealthTokens.JouriBg
-    val TextPrimary: Color get() = if (isDark) Color(0xFFF5F6F8) else ModernHealthTokens.TextPrimaryDark
+    // Category Colors (adaptive contrast for Light & Dark modes)
+    val WaterBlue: Color get() = if (isDark) Color(0xFF4FC3F7) else ModernHealthTokens.WaterBlue
+    val WaterBg: Color get() = if (isDark) Color(0xFF142A38) else ModernHealthTokens.WaterBg
+    val FoodOrange: Color get() = if (isDark) Color(0xFFFFB74D) else ModernHealthTokens.FoodOrange
+    val FoodBg: Color get() = if (isDark) Color(0xFF332512) else ModernHealthTokens.FoodBg
+    val SleepPurple: Color get() = if (isDark) Color(0xFF9FA8DA) else ModernHealthTokens.SleepPurple
+    val SleepBg: Color get() = if (isDark) Color(0xFF1F2038) else ModernHealthTokens.SleepBg
+    val SymptomsPurple: Color get() = if (isDark) Color(0xFFCE93D8) else ModernHealthTokens.SymptomsPurple
+    val SymptomsBg: Color get() = if (isDark) Color(0xFF2E1833) else ModernHealthTokens.SymptomsBg
+    val WomenPinkColor: Color get() = if (isDark) Primitives.SoftRoseDark else ModernHealthTokens.WomenPink
+    val WomenPinkBgColor: Color get() = if (isDark) Color(0xFF331826) else ModernHealthTokens.WomenPinkBg
+    val JouriTurquoise: Color get() = if (isDark) Color(0xFF4DB6AC) else ModernHealthTokens.JouriTurquoise
+    val JouriBg: Color get() = if (isDark) Color(0xFF14302D) else ModernHealthTokens.JouriBg
+    val TextPrimary: Color get() = if (isDark) Primitives.OffWhiteDark else ModernHealthTokens.TextPrimaryDark
     val TextSecondaryMuted: Color get() = if (isDark) Primitives.NeutralGrayDark else ModernHealthTokens.TextSecondary
 }
 

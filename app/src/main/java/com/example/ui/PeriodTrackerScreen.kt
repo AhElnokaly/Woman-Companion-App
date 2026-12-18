@@ -72,10 +72,12 @@ fun PeriodTrackerScreen(
     onNavigateToTab: (Int) -> Unit = {}
 ) {
     val periodLogs by viewModel.periodLogsState.collectAsStateWithLifecycle()
+    val isPeriodDataLoaded by viewModel.isPeriodDataLoaded.collectAsStateWithLifecycle()
     val isPregnant by viewModel.pregnancyState.collectAsStateWithLifecycle()
     val allPregnancies by viewModel.allPregnanciesState.collectAsStateWithLifecycle()
     val nifasDurationDays by viewModel.nifasDurationDaysState.collectAsStateWithLifecycle()
     val weatherState by viewModel.weatherState.collectAsStateWithLifecycle()
+    val activeBabyProfile by viewModel.activeBabyProfileState.collectAsStateWithLifecycle()
 
     var showAddPeriodDialog by remember { mutableStateOf(false) }
     var selectedIntensity by remember { mutableStateOf("medium") }
@@ -147,6 +149,18 @@ fun PeriodTrackerScreen(
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        AnimatedContent(
+            targetState = isPeriodDataLoaded,
+            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
+            label = "period_load_transition"
+        ) { loaded ->
+            if (!loaded) {
+                com.example.ui.components.PeriodTrackerSkeletonLoader(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                )
+            } else {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -315,7 +329,13 @@ fun PeriodTrackerScreen(
                         }
                         if (isWeatherExpanded) {
                             Spacer(modifier = Modifier.height(14.dp))
-                            JouriWeatherHeader(weatherInfo = weatherState)
+                            val activeBabyAgeMonths = remember(activeBabyProfile?.birthDateMillis) {
+                                activeBabyProfile?.let { BabyCareEngine.calculateBabyAge(it.birthDateMillis).completedMonths } ?: 2
+                            }
+                            JouriWeatherHeader(
+                                weatherInfo = weatherState,
+                                babyAgeMonths = activeBabyAgeMonths
+                            )
                         }
                     }
                 }
@@ -653,6 +673,8 @@ fun PeriodTrackerScreen(
                 }
             }
         }
+            }
+        }
     }
 
     // Add Period Dialog
@@ -717,6 +739,18 @@ fun PeriodTrackerScreen(
             onConfirmDelivery = { method ->
                 viewModel.updateDeliveryInfo(isDelivered = true, birthMethod = method)
                 showDeliveryDialog = false
+                onNavigateToTab(5)
+            },
+            onConfirmDeliveryWithBaby = { method, babyName, babyGender, birthDateMillis ->
+                viewModel.updateDeliveryInfo(
+                    isDelivered = true,
+                    birthMethod = method,
+                    babyName = babyName,
+                    babyGender = babyGender,
+                    birthDateMillis = birthDateMillis
+                )
+                showDeliveryDialog = false
+                onNavigateToTab(5)
             },
             onDismiss = { showDeliveryDialog = false }
         )

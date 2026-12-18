@@ -115,10 +115,11 @@ class BackupAndCalculationIntegrationTest {
 
     @Test
     fun testApiKeyModelSanitization() {
-        assertEquals("gemini-3.5-flash", ApiKeyRepository.sanitizeModelName("gemini-3.5-flash"))
+        assertEquals("gemini-2.5-flash", ApiKeyRepository.sanitizeModelName("gemini-3.5-flash"))
+        assertEquals("gemini-2.5-flash", ApiKeyRepository.sanitizeModelName("gemini-2.5-flash"))
         assertEquals("gemini-1.5-pro", ApiKeyRepository.sanitizeModelName("gemini-1.5-pro"))
-        assertEquals("gemini-3.5-flash", ApiKeyRepository.sanitizeModelName(null))
-        assertEquals("gemini-3.5-flash", ApiKeyRepository.sanitizeModelName(""))
-        assertEquals("gemini-3.5-flash", ApiKeyRepository.sanitizeModelName("invalid model with spaces!@#"))
+        assertEquals("gemini-2.5-flash", ApiKeyRepository.sanitizeModelName(null))
+        assertEquals("gemini-2.5-flash", ApiKeyRepository.sanitizeModelName(""))
+        assertEquals("gemini-2.5-flash", ApiKeyRepository.sanitizeModelName("invalid model with spaces!@#"))
     }
 }

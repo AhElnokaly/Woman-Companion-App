@@ -16,20 +16,31 @@ class BootReceiver : BroadcastReceiver() {
                 ReminderScheduler.rescheduleAllReminders(context)
                 MedicationMonitorWorker.enqueuePeriodicWork(context)
                 com.example.worker.WeeklyDigestWorker.enqueuePeriodicWork(context)
+                com.example.worker.JouriLearningWorker.enqueuePeriodicWork(context)
             } catch (e: Exception) {
                 com.example.util.AppLogger.e("BootReceiver", "Failed to reschedule reminders on boot", e)
             }
 
-            // Restart Step Counter Service
-            val serviceIntent = Intent(context, StepCounterService::class.java)
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(serviceIntent)
-                } else {
-                    context.startService(serviceIntent)
+            // Restart Step Counter Service only when Activity Recognition permission is granted
+            val canStartStepService = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.ACTIVITY_RECOGNITION
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+            if (canStartStepService) {
+                val serviceIntent = Intent(context, StepCounterService::class.java)
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        context.startForegroundService(serviceIntent)
+                    } else {
+                        context.startService(serviceIntent)
+                    }
+                } catch (e: Exception) {
+                    com.example.util.AppLogger.e("BootReceiver", "Failed to restart StepCounterService on boot", e)
                 }
-            } catch (e: Exception) {
-                com.example.util.AppLogger.e("BootReceiver", "Failed to restart StepCounterService on boot", e)
             }
         }
     }

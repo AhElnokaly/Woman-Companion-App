@@ -10,6 +10,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -40,10 +46,12 @@ import com.example.data.AppDatabase
 import com.example.data.WomanCompanionRepository
 import com.example.ui.*
 import com.example.ui.companion.*
+import com.example.ui.components.DashboardSkeletonLoader
 import com.example.ui.components.UpdateNotificationBanner
 import com.example.ui.theme.MyApplicationTheme
 import com.example.viewmodel.WomanCompanionViewModel
 import com.example.viewmodel.WomanCompanionViewModelFactory
+import kotlin.math.abs
 
 import android.content.Context
 import android.content.Intent
@@ -62,6 +70,24 @@ import java.io.StringWriter
 class MainActivity : ComponentActivity() {
 
     private val isExactAlarmDeniedState = mutableStateOf(false)
+    private val pendingDeepLinkState = mutableStateOf<Pair<Int, String?>?>(null)
+
+    private fun parseDeepLinkIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.hasExtra(ReminderScheduler.EXTRA_TARGET_TAB)) {
+            val tab = intent.getIntExtra(ReminderScheduler.EXTRA_TARGET_TAB, 0)
+            val sub = intent.getStringExtra(ReminderScheduler.EXTRA_TARGET_SUBSCREEN)
+            pendingDeepLinkState.value = tab to sub
+            intent.removeExtra(ReminderScheduler.EXTRA_TARGET_TAB)
+            intent.removeExtra(ReminderScheduler.EXTRA_TARGET_SUBSCREEN)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        parseDeepLinkIntent(intent)
+    }
 
     override fun onResume() {
         super.onResume()
@@ -72,19 +98,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun hasActivityRecognitionPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACTIVITY_RECOGNITION
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
     private val requestPermissionLauncher = registerForActivityResult(
         RequestMultiplePermissions()
     ) { permissions ->
-        val activityGranted = permissions[Manifest.permission.ACTIVITY_RECOGNITION] ?: true
+        val activityGranted = permissions[Manifest.permission.ACTIVITY_RECOGNITION] ?: hasActivityRecognitionPermission()
         val postNotificationsGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             permissions[Manifest.permission.POST_NOTIFICATIONS] ?: true
         } else {
             true
         }
-        
-        // Start the step counting service
-        startStepCounterService()
-        
+
+        if (activityGranted) {
+            startStepCounterService(reinitSensors = true)
+        }
+
         // Also let the ViewModel reinitialize if possible
         try {
             val database = AppDatabase.getDatabase(applicationContext)
@@ -97,8 +135,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startStepCounterService() {
-        val serviceIntent = Intent(this, com.example.service.StepCounterService::class.java)
+    private fun startStepCounterService(reinitSensors: Boolean = false) {
+        if (!hasActivityRecognitionPermission()) return
+        val serviceIntent = Intent(this, com.example.service.StepCounterService::class.java).apply {
+            if (reinitSensors) {
+                action = com.example.service.StepCounterService.ACTION_REINIT_SENSORS
+            }
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(serviceIntent)
@@ -133,6 +176,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setupLocalCrashHandler()
         enableEdgeToEdge()
+        parseDeepLinkIntent(intent)
 
         // Initialize local database, repository and ViewModel factory
         val database = AppDatabase.getDatabase(applicationContext)
@@ -140,12 +184,15 @@ class MainActivity : ComponentActivity() {
         ReminderScheduler.rescheduleAllReminders(applicationContext)
         MedicationMonitorWorker.enqueuePeriodicWork(applicationContext)
         com.example.worker.WeeklyDigestWorker.enqueuePeriodicWork(applicationContext)
+        com.example.worker.JouriLearningWorker.enqueuePeriodicWork(applicationContext)
         val repository = WomanCompanionRepository(database.womanCompanionDao())
         val factory = WomanCompanionViewModelFactory(application, repository)
         val viewModel = ViewModelProvider(this, factory)[WomanCompanionViewModel::class.java]
 
-        // Start step counter foreground service
-        startStepCounterService()
+        // Start step counter foreground service only when permission is already granted
+        if (hasActivityRecognitionPermission()) {
+            startStepCounterService()
+        }
 
         // Request Activity Recognition & Post Notifications permissions if needed
         val permissionsToRequest = mutableListOf<String>()
@@ -170,6 +217,12 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(settings) {
                 SoftTheme.isDark = isDarkTheme
+                settings?.let {
+                    getSharedPreferences(ReminderScheduler.PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(ReminderScheduler.PREF_STEALTH_MODE, it.isStealthModeEnabled)
+                        .apply()
+                }
             }
 
             MyApplicationTheme(darkTheme = isDarkTheme, dynamicColor = false) {
@@ -180,7 +233,7 @@ class MainActivity : ComponentActivity() {
                 
                 val isExactAlarmDenied by isExactAlarmDeniedState
                 val mainContext = LocalContext.current
-                val hasCompletedOnboardingPref = remember {
+                val hasCompletedOnboardingPref = remember(pregState) {
                     mainContext.getSharedPreferences("woman_companion_prefs", Context.MODE_PRIVATE)
                         .getBoolean("onboarding_completed_v1", false)
                 }
@@ -195,49 +248,151 @@ class MainActivity : ComponentActivity() {
                     System.currentTimeMillis() < exactAlarmDismissedUntil
                 }
 
-                val tabsList = listOf("dashboard", "period", "nutrition", "symptoms", "tools")
+                val babyProfiles by viewModel.allBabyProfilesState.collectAsStateWithLifecycle()
+                val isBabyDataLoaded by viewModel.isBabyDataLoaded.collectAsStateWithLifecycle()
+                val activeBabyProfile by viewModel.activeBabyProfileState.collectAsStateWithLifecycle()
+                val allBabyVaccinations by viewModel.allBabyVaccinationsState.collectAsStateWithLifecycle()
+                val showBabyTab = pregState?.isDelivered == true || babyProfiles.isNotEmpty()
+                val babyAlertCount = remember(activeBabyProfile, babyProfiles, allBabyVaccinations) {
+                    val targetBaby = activeBabyProfile ?: babyProfiles.firstOrNull()
+                    if (targetBaby == null) {
+                        0
+                    } else {
+                        val records = allBabyVaccinations.filter { it.babyId == targetBaby.id }
+                        com.example.data.BabyCareEngine.computeScheduleForBaby(targetBaby.birthDateMillis, records)
+                            .count {
+                                it.def.isCompulsory && (
+                                    it.status == com.example.data.VaccineStatus.DUE_NOW ||
+                                        it.status == com.example.data.VaccineStatus.OVERDUE
+                                    )
+                            }
+                    }
+                }
+                val lastLocalSaveTimestamp by viewModel.lastLocalSaveTimestamp.collectAsStateWithLifecycle()
+                val shouldShowBackupReminder by viewModel.shouldShowBackupReminder.collectAsStateWithLifecycle()
+                val tabsList = remember(showBabyTab) {
+                    if (showBabyTab) {
+                        listOf("dashboard", "period", "nutrition", "symptoms", "tools", "baby")
+                    } else {
+                        listOf("dashboard", "period", "nutrition", "symptoms", "tools")
+                    }
+                }
+                val savedInitialPage = remember { viewModel.getSavedMainTab().coerceIn(0, 4) }
                 val pagerState = rememberPagerState(
-                    initialPage = 0,
+                    initialPage = savedInitialPage,
                     pageCount = { tabsList.size }
                 )
+                var hasSyncedSavedTab by remember { mutableStateOf(false) }
+                LaunchedEffect(isInitialLoadComplete, isBabyDataLoaded, showBabyTab) {
+                    if (isInitialLoadComplete && isBabyDataLoaded && !hasSyncedSavedTab) {
+                        val target = viewModel.getSavedMainTab().coerceIn(0, tabsList.lastIndex)
+                        if (pagerState.currentPage != target) {
+                            pagerState.scrollToPage(target)
+                        }
+                        hasSyncedSavedTab = true
+                    }
+                }
+                LaunchedEffect(pagerState.currentPage, hasSyncedSavedTab) {
+                    if (hasSyncedSavedTab) {
+                        viewModel.saveMainTab(pagerState.currentPage)
+                    }
+                }
+                LaunchedEffect(showBabyTab) {
+                    if (!showBabyTab && pagerState.currentPage >= tabsList.size) {
+                        pagerState.scrollToPage(0)
+                    }
+                }
                 val coroutineScope = rememberCoroutineScope()
+                val navigateToPage: (Int) -> Unit = { targetPage ->
+                    coroutineScope.launch {
+                        val clamped = targetPage.coerceIn(0, tabsList.lastIndex)
+                        if (abs(clamped - pagerState.currentPage) <= 1) {
+                            pagerState.animateScrollToPage(clamped)
+                        } else {
+                            pagerState.scrollToPage(clamped)
+                        }
+                    }
+                }
                 var isViewingSettings by remember { mutableStateOf(false) }
                 var showJouriChat by remember { mutableStateOf(false) }
                 var showNotificationsDialog by remember { mutableStateOf(false) }
-                var hasUnreadNotifications by remember { mutableStateOf(true) }
+                var acknowledgedAlertCount by remember { mutableStateOf(-1) }
                 var showQuickActionDialog by remember { mutableStateOf(false) }
 
-                if (isLocked) {
-                    AppLockScreen(viewModel = viewModel, onSuccess = {})
-                } else if (!isInitialLoadComplete && !hasCompletedOnboardingPref) {
-                    // شاشة البداية الهادئة ريثما يتم التحقق من قاعدة البيانات دون أي وميض لشاشة التهيئة
-                    AppSplashScreen()
-                } else if (pregState == null || pregState?.isOnboardingCompleted == false) {
-                    if (hasCompletedOnboardingPref) {
-                        // الملف مسجل بالفعل في التفضيلات ولكن يتم تحميله من قاعدة البيانات
-                        AppSplashScreen()
-                    } else {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                val activeMedications by viewModel.activeMedicationsState.collectAsStateWithLifecycle()
+                val allAppointments by viewModel.appointmentsState.collectAsStateWithLifecycle()
+                val liveAlertCount = remember(babyAlertCount, activeMedications, allAppointments) {
+                    val nowMs = System.currentTimeMillis()
+                    val sevenDaysMs = 7L * 24 * 3600 * 1000L
+                    val twoDaysMs = 48L * 3600 * 1000L
+                    val medsAlerts = activeMedications.count {
+                        it.remainingQuantity in 1..3 || (it.expiryDate != null && (it.expiryDate - nowMs) in 0..sevenDaysMs)
+                    }
+                    val apptsAlerts = allAppointments.count {
+                        !it.completed && (it.dateTime - nowMs) in 0..twoDaysMs
+                    }
+                    babyAlertCount + medsAlerts + apptsAlerts
+                }
+                val hasUnreadNotifications = liveAlertCount > 0 && acknowledgedAlertCount != liveAlertCount
+
+                val pendingDeepLink by pendingDeepLinkState
+                val currentRootPhase = when {
+                    isLocked -> "LOCK"
+                    !isInitialLoadComplete && !hasCompletedOnboardingPref -> "SPLASH"
+                    (pregState == null || pregState?.isOnboardingCompleted == false) && hasCompletedOnboardingPref -> "SKELETON"
+                    pregState == null || pregState?.isOnboardingCompleted == false -> "ONBOARDING"
+                    else -> "MAIN"
+                }
+                LaunchedEffect(pendingDeepLink, currentRootPhase, isBabyDataLoaded, showBabyTab) {
+                    val target = pendingDeepLink
+                    if (target != null && currentRootPhase == "MAIN" && isBabyDataLoaded) {
+                        isViewingSettings = false
+                        showNotificationsDialog = false
+                        target.second?.let { viewModel.setActiveSubScreen(it) }
+                        val clamped = target.first.coerceIn(0, tabsList.lastIndex)
+                        viewModel.saveMainTab(clamped)
+                        hasSyncedSavedTab = true
+                        pagerState.scrollToPage(clamped)
+                        pendingDeepLinkState.value = null
+                    }
+                }
+
+                val rootPhase = when {
+                    isLocked -> "LOCK"
+                    !isInitialLoadComplete && !hasCompletedOnboardingPref -> "SPLASH"
+                    (pregState == null || pregState?.isOnboardingCompleted == false) && hasCompletedOnboardingPref -> "SKELETON"
+                    pregState == null || pregState?.isOnboardingCompleted == false -> "ONBOARDING"
+                    else -> "MAIN"
+                }
+
+                Crossfade(
+                    targetState = rootPhase,
+                    animationSpec = tween(durationMillis = 260),
+                    label = "root_phase_crossfade"
+                ) { phase ->
+                    when (phase) {
+                        "LOCK" -> AppLockScreen(viewModel = viewModel, onSuccess = {})
+                        "SPLASH" -> AppSplashScreen()
+                        "SKELETON" -> DashboardSkeletonLoader()
+                        "ONBOARDING" -> CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                             OnboardingScreen(viewModel = viewModel)
                         }
-                    }
-                } else {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                        val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+                        else -> CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                            val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
-                        BackHandler(enabled = drawerState.isOpen || showJouriChat || showNotificationsDialog || isViewingSettings || pagerState.currentPage != 0) {
-                            if (drawerState.isOpen) {
-                                coroutineScope.launch { drawerState.close() }
-                            } else if (showJouriChat) {
-                                showJouriChat = false
-                            } else if (showNotificationsDialog) {
-                                showNotificationsDialog = false
-                            } else if (isViewingSettings) {
-                                isViewingSettings = false
-                            } else if (pagerState.currentPage != 0) {
-                                coroutineScope.launch { pagerState.animateScrollToPage(0) }
+                            BackHandler(enabled = drawerState.isOpen || showJouriChat || showNotificationsDialog || isViewingSettings || pagerState.currentPage != 0) {
+                                if (drawerState.isOpen) {
+                                    coroutineScope.launch { drawerState.close() }
+                                } else if (showJouriChat) {
+                                    showJouriChat = false
+                                } else if (showNotificationsDialog) {
+                                    showNotificationsDialog = false
+                                } else if (isViewingSettings) {
+                                    isViewingSettings = false
+                                } else if (pagerState.currentPage != 0) {
+                                    navigateToPage(0)
+                                }
                             }
-                        }
                         
                         ModalNavigationDrawer(
                             drawerState = drawerState,
@@ -337,13 +492,16 @@ class MainActivity : ComponentActivity() {
                                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                                         )
 
-                                        val coreTabs = listOf(
-                                            Triple("الرئيسية والمؤشرات", Icons.Default.Home, 0),
-                                            Triple(if (pregState?.isPregnant == true) "رحلة الحمل المبارك" else "الدورة والخصوبة", if (pregState?.isPregnant == true) Icons.Default.Favorite else Icons.Default.DateRange, 1),
-                                            Triple("الغذاء والمياه الصحية", Icons.Default.LocalCafe, 2),
-                                            Triple("الأعراض والروتين الطبي", Icons.Default.Thermostat, 3),
-                                            Triple("الأدوات الذكية المساعدة", Icons.Default.Dashboard, 4)
-                                        )
+                                        val coreTabs = buildList {
+                                            add(Triple("الرئيسية والمؤشرات", Icons.Default.Home, 0))
+                                            add(Triple(if (pregState?.isPregnant == true) "رحلة الحمل المبارك" else "الدورة والخصوبة", if (pregState?.isPregnant == true) Icons.Default.Favorite else Icons.Default.DateRange, 1))
+                                            add(Triple("الغذاء والمياه الصحية", Icons.Default.LocalCafe, 2))
+                                            add(Triple("الأعراض والروتين الطبي", Icons.Default.Thermostat, 3))
+                                            add(Triple("الأدوات الذكية المساعدة", Icons.Default.Dashboard, 4))
+                                            if (showBabyTab) {
+                                                add(Triple("طفلي والتطعيمات 👶", Icons.Default.ChildCare, 5))
+                                            }
+                                        }
 
                                         coreTabs.forEach { (title, icon, index) ->
                                             NavigationDrawerItem(
@@ -353,7 +511,7 @@ class MainActivity : ComponentActivity() {
                                                 onClick = {
                                                     coroutineScope.launch {
                                                         drawerState.close()
-                                                        pagerState.animateScrollToPage(index)
+                                                        navigateToPage(index)
                                                     }
                                                 },
                                                 colors = NavigationDrawerItemDefaults.colors(
@@ -415,7 +573,7 @@ class MainActivity : ComponentActivity() {
                                                         coroutineScope.launch {
                                                             drawerState.close()
                                                             viewModel.setActiveSubScreen(key)
-                                                            pagerState.animateScrollToPage(4) // Tools Tab
+                                                            navigateToPage(4) // Tools Tab
                                                         }
                                                     },
                                                     colors = NavigationDrawerItemDefaults.colors(
@@ -445,7 +603,7 @@ class MainActivity : ComponentActivity() {
                                                         coroutineScope.launch {
                                                             drawerState.close()
                                                             viewModel.setActiveSubScreen(key)
-                                                            pagerState.animateScrollToPage(4) // Tools Tab
+                                                            navigateToPage(4) // Tools Tab
                                                         }
                                                     },
                                                     colors = NavigationDrawerItemDefaults.colors(
@@ -481,7 +639,7 @@ class MainActivity : ComponentActivity() {
                                                     coroutineScope.launch {
                                                         drawerState.close()
                                                         viewModel.setActiveSubScreen(key)
-                                                        pagerState.animateScrollToPage(4) // Tools Tab
+                                                        navigateToPage(4) // Tools Tab
                                                     }
                                                 },
                                                 colors = NavigationDrawerItemDefaults.colors(
@@ -585,6 +743,7 @@ class MainActivity : ComponentActivity() {
                                                     2 -> "الغذاء والمياه الصحّية 🥑"
                                                     3 -> "الأعراض والروتين الطبي 🩺"
                                                     4 -> "الأدوات الذكية المساعدة 🛠️"
+                                                    5 -> "طفلي والتطعيمات 👶"
                                                     else -> "جوري"
                                                 },
                                                 style = MaterialTheme.typography.titleMedium.copy(
@@ -602,7 +761,7 @@ class MainActivity : ComponentActivity() {
                                                     IconButton(
                                                         onClick = { 
                                                             showNotificationsDialog = true 
-                                                            hasUnreadNotifications = false
+                                                            acknowledgedAlertCount = liveAlertCount
                                                         },
                                                         modifier = Modifier.testTag("top_notifications_button")
                                                     ) {
@@ -657,11 +816,9 @@ class MainActivity : ComponentActivity() {
                                         com.example.ui.dashboard.CurvedFloatingBottomBar(
                                             currentPage = pagerState.currentPage,
                                             isPregnant = pregState?.isPregnant == true,
-                                            onTabSelected = { targetPage ->
-                                                coroutineScope.launch {
-                                                    pagerState.animateScrollToPage(targetPage)
-                                                }
-                                            }
+                                            showBabyTab = showBabyTab,
+                                            babyAlertCount = babyAlertCount,
+                                            onTabSelected = navigateToPage
                                         )
                                     }
                                 }
@@ -760,80 +917,94 @@ class MainActivity : ComponentActivity() {
                                             viewModel = viewModel,
                                             onNavigateToSettings = { isViewingSettings = true }
                                         )
-                                    }
-
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        if (isViewingSettings) {
-                                        SettingsScreen(
-                                            viewModel = viewModel,
-                                            onNavigateBack = { isViewingSettings = false }
-                                        )
-                                    } else {
-                                        HorizontalPager(
-                                            state = pagerState,
-                                            modifier = Modifier.fillMaxSize(),
-                                            userScrollEnabled = true
-                                        ) { page ->
-                                            when (tabsList[page]) {
-                                                "dashboard" -> PregnancyDashboardScreen(
-                                                    viewModel = viewModel,
-                                                    onNavigateToSettings = { isViewingSettings = true },
-                                                    onOpenJouriChat = { showJouriChat = true },
-                                                    onNavigateToTab = { targetPage ->
-                                                        coroutineScope.launch {
-                                                            pagerState.animateScrollToPage(targetPage)
-                                                        }
-                                                    }
-                                                )
-                                                "period" -> PeriodTrackerScreen(
-                                                    viewModel = viewModel,
-                                                    onNavigateToTab = { targetPage ->
-                                                        coroutineScope.launch {
-                                                            pagerState.animateScrollToPage(targetPage)
-                                                        }
-                                                    }
-                                                )
-                                                "nutrition" -> NutritionAndWaterScreen(viewModel = viewModel)
-                                                "symptoms" -> SymptomAndMedsScreen(viewModel = viewModel)
-                                                "tools" -> ToolsScreen(viewModel = viewModel)
-                                            }
+                                        if (shouldShowBackupReminder) {
+                                            com.example.ui.components.BackupReminderBanner(
+                                                onBackupNow = {
+                                                    viewModel.setActiveSubScreen("backup_restore")
+                                                    navigateToPage(4)
+                                                },
+                                                onSnooze = { viewModel.snoozeBackupReminder() }
+                                            )
                                         }
                                     }
 
-                                    if (showJouriChat) {
-                                        JouriChatDialog(
-                                            viewModel = viewModel,
-                                            onDismiss = { showJouriChat = false },
-                                            onNavigateToTab = { page ->
-                                                coroutineScope.launch {
-                                                    pagerState.animateScrollToPage(page)
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        AnimatedContent(
+                                            targetState = isViewingSettings,
+                                            transitionSpec = {
+                                                fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                                            },
+                                            label = "settings_transition"
+                                        ) { viewingSettings ->
+                                            if (viewingSettings) {
+                                                SettingsScreen(
+                                                    viewModel = viewModel,
+                                                    onNavigateBack = { isViewingSettings = false }
+                                                )
+                                            } else {
+                                                HorizontalPager(
+                                                    state = pagerState,
+                                                    beyondViewportPageCount = 1,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    userScrollEnabled = true
+                                                ) { page ->
+                                                    when (tabsList[page]) {
+                                                        "dashboard" -> PregnancyDashboardScreen(
+                                                            viewModel = viewModel,
+                                                            onNavigateToSettings = { isViewingSettings = true },
+                                                            onOpenJouriChat = { showJouriChat = true },
+                                                            onNavigateToTab = navigateToPage,
+                                                            hasUnreadNotifications = hasUnreadNotifications,
+                                                            onOpenNotifications = {
+                                                                showNotificationsDialog = true
+                                                                acknowledgedAlertCount = liveAlertCount
+                                                            }
+                                                        )
+                                                        "period" -> PeriodTrackerScreen(
+                                                            viewModel = viewModel,
+                                                            onNavigateToTab = navigateToPage
+                                                        )
+                                                        "nutrition" -> NutritionAndWaterScreen(viewModel = viewModel)
+                                                        "symptoms" -> SymptomAndMedsScreen(viewModel = viewModel)
+                                                        "tools" -> ToolsScreen(viewModel = viewModel)
+                                                        "baby" -> com.example.ui.baby.BabyCareScreen(viewModel = viewModel)
+                                                    }
                                                 }
                                             }
-                                        )
-                                    }
+                                        }
 
-                                    if (showNotificationsDialog) {
-                                        JouriNotificationsDialog(
-                                            viewModel = viewModel,
-                                            onDismiss = { showNotificationsDialog = false },
-                                            onNavigateToTab = { page ->
-                                                coroutineScope.launch {
-                                                    pagerState.animateScrollToPage(page)
-                                                }
-                                            }
+                                        com.example.ui.components.LocalSaveFeedbackPill(
+                                            lastSavedTimestamp = lastLocalSaveTimestamp,
+                                            modifier = Modifier.align(Alignment.TopCenter)
                                         )
-                                    }
 
-                                    if (showQuickActionDialog) {
-                                        com.example.ui.dashboard.QuickActionModal(
-                                            viewModel = viewModel,
-                                            onDismiss = { showQuickActionDialog = false },
-                                            onNavigateToPage = { page ->
-                                                coroutineScope.launch {
-                                                    pagerState.animateScrollToPage(page)
+                                        if (showJouriChat) {
+                                            JouriChatDialog(
+                                                viewModel = viewModel,
+                                                onDismiss = { showJouriChat = false },
+                                                onNavigateToTab = navigateToPage,
+                                                onOpenSettings = {
+                                                    showJouriChat = false
+                                                    isViewingSettings = true
                                                 }
-                                            }
-                                        )
+                                            )
+                                        }
+
+                                        if (showNotificationsDialog) {
+                                            JouriNotificationsDialog(
+                                                viewModel = viewModel,
+                                                onDismiss = { showNotificationsDialog = false },
+                                                onNavigateToTab = navigateToPage
+                                            )
+                                        }
+
+                                        if (showQuickActionDialog) {
+                                            com.example.ui.dashboard.QuickActionModal(
+                                                viewModel = viewModel,
+                                                onDismiss = { showQuickActionDialog = false },
+                                                onNavigateToPage = navigateToPage
+                                            )
+                                        }
                                     }
                                 }
                             }

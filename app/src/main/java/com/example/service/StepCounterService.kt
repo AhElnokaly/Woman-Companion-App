@@ -34,6 +34,11 @@ import kotlinx.coroutines.sync.withLock
 
 class StepCounterService : Service() {
 
+    companion object {
+        const val ACTION_RESET_TODAY_STEPS = "com.example.service.ACTION_RESET_TODAY_STEPS"
+        const val ACTION_REINIT_SENSORS = "com.example.service.ACTION_REINIT_SENSORS"
+    }
+
     private val CHANNEL_ID = "step_counter_channel"
     private val NOTIFICATION_ID = 101
 
@@ -139,8 +144,13 @@ class StepCounterService : Service() {
             synchronized(this) {
                 todaySteps = 0
             }
-            prefs.edit().putLong(KEY_LAST_KNOWN_DAY, today).apply()
-            saveTodaySteps(0)
+            val lastSensorVal = prefs.getInt(KEY_LAST_SENSOR_VALUE, -1)
+            val editor = prefs.edit().putLong(KEY_LAST_KNOWN_DAY, today)
+            if (lastSensorVal != -1) {
+                editor.putInt(KEY_DAY_START_SENSOR_VALUE, lastSensorVal)
+            }
+            editor.apply()
+            saveTodaySteps(0, forceImmediate = true)
         }
     }
 
@@ -151,36 +161,83 @@ class StepCounterService : Service() {
         database = AppDatabase.getDatabase(applicationContext)
         createNotificationChannel()
 
-        // Start Foreground Service immediately with safe defaults
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, getNotification(todaySteps), ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
-        } else {
-            startForeground(NOTIFICATION_ID, getNotification(todaySteps))
+        // Start Foreground Service safely
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFICATION_ID, getNotification(todaySteps), ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
+            } else {
+                startForeground(NOTIFICATION_ID, getNotification(todaySteps))
+            }
+        } catch (e: SecurityException) {
+            Log.e("StepCounterService", "Missing permission for health foreground service", e)
+            stopSelf()
+            return
         }
 
-        loadTodaySteps()
-        initializeSensors()
+        loadTodayStepsAndInitSensors()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_RESET_TODAY_STEPS -> handleManualResetTodaySteps()
+            ACTION_REINIT_SENSORS -> {
+                if (stepSensor == null) {
+                    initializeSensors()
+                }
+            }
+        }
         // We want the service to run continuously until explicitly stopped
         return START_STICKY
+    }
+
+    private fun handleManualResetTodaySteps() {
+        serviceScope.launch {
+            stepsMutex.withLock {
+                synchronized(this@StepCounterService) {
+                    todaySteps = 0
+                }
+                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val today = getStartOfDay()
+                val lastSensorVal = prefs.getInt(KEY_LAST_SENSOR_VALUE, -1)
+                val editor = prefs.edit().putLong(KEY_LAST_KNOWN_DAY, today)
+                if (lastSensorVal != -1) {
+                    editor.putInt(KEY_DAY_START_SENSOR_VALUE, lastSensorVal)
+                } else {
+                    editor.remove(KEY_DAY_START_SENSOR_VALUE)
+                }
+                editor.apply()
+
+                val dao = database.womanCompanionDao()
+                val existing = dao.getStepLogForDate(today)
+                val settings = dao.getAppLockSettings()
+                val target = settings?.dailyStepTarget ?: 6000
+                if (existing != null) {
+                    dao.insertStepLog(existing.copy(steps = 0, targetSteps = target))
+                } else {
+                    dao.insertStepLog(StepLog(date = today, steps = 0, targetSteps = target))
+                }
+                updateNotification(force = true)
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? {
         return null
     }
 
-    private fun loadTodaySteps() {
-        checkDayBoundaryFallback()
+    private fun loadTodayStepsAndInitSensors() {
         serviceScope.launch {
             stepsMutex.withLock {
+                checkDayBoundaryFallback()
                 val today = getStartOfDay()
                 val existing = database.womanCompanionDao().getStepLogForDate(today)
                 synchronized(this@StepCounterService) {
                     todaySteps = existing?.steps ?: 0
                 }
                 updateNotification()
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    initializeSensors()
+                }
             }
         }
     }

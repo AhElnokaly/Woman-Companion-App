@@ -50,7 +50,8 @@ enum class WeatherState(
 @Composable
 fun JouriWeatherHeader(
     weatherInfo: WeatherInfo?,
-    isDarkMode: Boolean = SoftTheme.isDark
+    isDarkMode: Boolean = SoftTheme.isDark,
+    babyAgeMonths: Int = 2
 ) {
     val temp = weatherInfo?.temperature ?: 25.0
     val humidity = weatherInfo?.humidity ?: 50
@@ -180,6 +181,17 @@ fun JouriWeatherHeader(
                         text = weatherState.advice,
                         fontSize = 11.sp,
                         color = SoftTheme.TextWhite,
+                        lineHeight = 16.sp
+                    )
+                    val clothingAdvice = remember(weatherInfo, babyAgeMonths) {
+                        com.example.data.BabyCareEngine.getMomAndBabyClothingAdvice(weatherInfo, babyAgeMonths = babyAgeMonths)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "👕 اللبس المقترح (${clothingAdvice.babyLayersSummary}): ${clothingAdvice.babyOutfitDetails}",
+                        fontSize = 11.sp,
+                        color = SoftTheme.MintTeal,
+                        fontWeight = FontWeight.SemiBold,
                         lineHeight = 16.sp
                     )
                 }

@@ -41,6 +41,8 @@ fun AppointmentsSubScreen(viewModel: WomanCompanionViewModel) {
     var notesInput by remember { mutableStateOf("") }
     var selectedDateTimeMillis by remember { mutableStateOf(System.currentTimeMillis() + 3L * 24 * 60 * 60 * 1000) }
     var showDoctorReportDialog by remember { mutableStateOf(false) }
+    var showDoctorPrepDialog by remember { mutableStateOf(false) }
+    var doctorPrepText by remember { mutableStateOf("") }
 
     val dateTimeFormatter = remember { SimpleDateFormat("EEEE d MMMM yyyy - hh:mm a", Locale.forLanguageTag("ar")) }
 
@@ -115,6 +117,19 @@ fun AppointmentsSubScreen(viewModel: WomanCompanionViewModel) {
             ) {
                 Text("📄 تقرير الطبيب", fontWeight = FontWeight.Bold)
             }
+        }
+
+        OutlinedButton(
+            onClick = {
+                doctorPrepText = viewModel.buildDoctorVisitQuestionsText()
+                showDoctorPrepDialog = true
+            },
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = SoftTheme.SoftPink),
+            border = BorderStroke(1.dp, SoftTheme.SoftPink.copy(alpha = 0.6f)),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("jouri_doctor_prep_btn"),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Text("🩺 تجهيز أهم أسئلتكِ للطبيبة تلقائياً (من بيانات جوري)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
 
         if (appointments.isEmpty()) {
@@ -363,6 +378,49 @@ fun AppointmentsSubScreen(viewModel: WomanCompanionViewModel) {
         DoctorVisitReportDialog(
             reportText = reportText,
             onDismiss = { showDoctorReportDialog = false }
+        )
+    }
+
+    if (showDoctorPrepDialog) {
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = { showDoctorPrepDialog = false },
+            title = {
+                Text("🩺 ملخص وأسئلة زيارة الطبيبة", fontWeight = FontWeight.Bold, color = SoftTheme.SoftPink)
+            },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = doctorPrepText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SoftTheme.TextWhite,
+                        lineHeight = 20.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(doctorPrepText))
+                        android.widget.Toast.makeText(context, "تم نسخ الأسئلة للحافظة 📋", android.widget.Toast.LENGTH_SHORT).show()
+                        showDoctorPrepDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.MintTeal)
+                ) {
+                    Text("نسخ الأسئلة 📋", color = androidx.compose.ui.graphics.Color.Black, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDoctorPrepDialog = false }) {
+                    Text("إغلاق", color = SoftTheme.SoftGray)
+                }
+            },
+            containerColor = SoftTheme.CardSlate
         )
     }
 }
