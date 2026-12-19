@@ -26,6 +26,7 @@ class WomanCompanionAppWidget : AppWidgetProvider() {
     companion object {
         const val ACTION_QUICK_ADD_WATER = "com.example.widget.ACTION_QUICK_ADD_WATER"
         const val ACTION_UPDATE_WIDGETS = "com.example.widget.ACTION_UPDATE_WIDGETS"
+        const val EXTRA_TRIGGER_VOICE_COMMAND = "com.example.widget.EXTRA_TRIGGER_VOICE_COMMAND"
         private const val TAG = "WomanCompanionWidget"
 
         fun updateAllWidgets(context: Context) {
@@ -132,6 +133,19 @@ class WomanCompanionAppWidget : AppWidgetProvider() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.btn_quick_water, quickWaterPendingIntent)
+
+        // 2b. Setup Quick Voice Command Intent
+        val quickVoiceIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_TRIGGER_VOICE_COMMAND, true)
+        }
+        val quickVoicePendingIntent = PendingIntent.getActivity(
+            context,
+            103,
+            quickVoiceIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        views.setOnClickPendingIntent(R.id.btn_quick_voice, quickVoicePendingIntent)
 
         // 3. Read Database (SSOT for health records) & AppPreferencesRepository (SSOT for app preferences)
         try {

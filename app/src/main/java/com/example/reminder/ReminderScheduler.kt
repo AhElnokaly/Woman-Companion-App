@@ -79,6 +79,18 @@ enum class ReminderCategory(
         defaultTab = 0,
         defaultSubScreen = null,
         timeoutMillis = 24 * 3600 * 1000L
+    ),
+    EVENING_GAP(
+        isCritical = false,
+        defaultTab = 0,
+        defaultSubScreen = null,
+        timeoutMillis = 10 * 3600 * 1000L
+    ),
+    INTERACTION_GAP(
+        isCritical = false,
+        defaultTab = 3,
+        defaultSubScreen = null,
+        timeoutMillis = 4 * 3600 * 1000L
     )
 }
 
@@ -93,7 +105,10 @@ object ReminderScheduler {
     const val GROUP_KEY_HEALTH = "com.example.JOURI_HEALTH_GROUP"
     const val SUMMARY_NOTIFICATION_ID = 99999
     const val WATER_NOTIFICATION_ID = 50000
+    const val HYDRATION_BOOST_NOTIFICATION_ID = 50020
     const val WEEKLY_DIGEST_NOTIFICATION_ID = 70000
+    const val EVENING_GAP_NOTIFICATION_ID = 70001
+    const val INTERACTION_GAP_NOTIFICATION_ID = 70002
     const val STEP_SERVICE_NOTIFICATION_ID = 101
 
     const val PREF_QUIET_HOURS_ENABLED = "quiet_hours_enabled"
@@ -130,6 +145,8 @@ object ReminderScheduler {
             reminderId in 10000..19999 -> ReminderCategory.APPOINTMENT
             reminderId in 60000..69999 -> ReminderCategory.VACCINE
             reminderId == WEEKLY_DIGEST_NOTIFICATION_ID -> ReminderCategory.WEEKLY_DIGEST
+            reminderId == EVENING_GAP_NOTIFICATION_ID -> ReminderCategory.EVENING_GAP
+            reminderId == INTERACTION_GAP_NOTIFICATION_ID -> ReminderCategory.INTERACTION_GAP
             medId > 0 -> ReminderCategory.MEDICATION
             else -> ReminderCategory.MEDICATION
         }
@@ -193,6 +210,8 @@ object ReminderScheduler {
         return when (category) {
             ReminderCategory.WATER -> WATER_NOTIFICATION_ID
             ReminderCategory.WEEKLY_DIGEST -> WEEKLY_DIGEST_NOTIFICATION_ID
+            ReminderCategory.EVENING_GAP -> EVENING_GAP_NOTIFICATION_ID
+            ReminderCategory.INTERACTION_GAP -> INTERACTION_GAP_NOTIFICATION_ID
             else -> rawReminderId
         }
     }
@@ -342,6 +361,8 @@ object ReminderScheduler {
         }
         nm.cancel(WATER_NOTIFICATION_ID)
         nm.cancel(WEEKLY_DIGEST_NOTIFICATION_ID)
+        nm.cancel(EVENING_GAP_NOTIFICATION_ID)
+        nm.cancel(INTERACTION_GAP_NOTIFICATION_ID)
         nm.cancel(SUMMARY_NOTIFICATION_ID)
     }
 
@@ -483,11 +504,44 @@ object ReminderScheduler {
         cancelReminder(context, 10000 + apptId * 10 + 2)
     }
 
+    fun scheduleInteractionGapReminder(
+        context: Context,
+        gapMinutes: Int,
+        title: String,
+        body: String
+    ) {
+        val safeMinutes = gapMinutes.coerceIn(30, 360)
+        val desiredTrigger = System.currentTimeMillis() + (safeMinutes * 60_000L)
+        val snap = com.example.data.AppPreferencesRepository.getInstance(context).snapshotBlocking()
+        val cal = Calendar.getInstance().apply { timeInMillis = desiredTrigger }
+        val finalTrigger = if (snap.quietHoursEnabled && isWithinQuietHours(
+                cal.get(Calendar.HOUR_OF_DAY),
+                snap.quietHoursStartHour,
+                snap.quietHoursEndHour
+            )
+        ) {
+            computeNextNonQuietTimeMillis(desiredTrigger, snap.quietHoursStartHour, snap.quietHoursEndHour)
+        } else {
+            desiredTrigger
+        }
+        scheduleReminder(
+            context = context,
+            id = INTERACTION_GAP_NOTIFICATION_ID,
+            triggerTimeMillis = finalTrigger,
+            title = title,
+            body = body,
+            recurrence = RecurrenceType.NONE,
+            category = ReminderCategory.INTERACTION_GAP,
+            targetTab = 3
+        )
+    }
+
     // 💧 جدول تذكيرات شرب الماء الذكية النهارية (بين 8:00 صباحاً و 10:00 مساءً كل ساعتين)
     fun scheduleDaytimeWaterReminders(context: Context, isEnabled: Boolean) {
         val waterHours = listOf(8, 10, 12, 14, 16, 18, 20, 22)
         if (!isEnabled) {
             cancelWaterNotification(context)
+            cancelReminder(context, HYDRATION_BOOST_NOTIFICATION_ID)
         }
         waterHours.forEachIndexed { index, hour ->
             val reminderId = 50000 + index

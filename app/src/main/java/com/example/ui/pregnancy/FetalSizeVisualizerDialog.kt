@@ -92,16 +92,8 @@ fun FetalSizeVisualizerDialog(
 
     // Retrieve standard data if user hasn't provided custom measurements
     val standard = remember(weekNumber) { FetalStandardData.getStandardForWeek(weekNumber) }
-    val displayWeight = when {
-        babyWeightGrams.isNotBlank() -> babyWeightGrams
-        standard != null -> "~${standard.weightGrams.toInt()} جم"
-        else -> "~${(weekNumber * 45)} جم"
-    }
-    val displayLength = when {
-        babyLengthCm.isNotBlank() -> babyLengthCm
-        standard != null -> "~${standard.lengthCm} سم"
-        else -> "~${(weekNumber * 1.1).toInt()} سم"
-    }
+    val displayWeight = if (babyWeightGrams.isNotBlank()) babyWeightGrams else "~${standard.weightGrams.toInt()} جم"
+    val displayLength = if (babyLengthCm.isNotBlank()) babyLengthCm else "~${standard.lengthCm} سم"
 
     Dialog(onDismissRequest = onDismiss) {
         Card(

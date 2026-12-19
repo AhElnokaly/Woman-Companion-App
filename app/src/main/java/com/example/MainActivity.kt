@@ -41,6 +41,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppDatabase
 import com.example.data.WomanCompanionRepository
@@ -71,9 +72,63 @@ class MainActivity : ComponentActivity() {
 
     private val isExactAlarmDeniedState = mutableStateOf(false)
     private val pendingDeepLinkState = mutableStateOf<Pair<Int, String?>?>(null)
+    private val pendingVoiceTriggerState = mutableStateOf(false)
+    private val pendingVoiceFeedbackState = mutableStateOf<WomanCompanionViewModel.VoiceCommandResult?>(null)
+
+    private val voiceCommandLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                try {
+                    val database = AppDatabase.getDatabase(applicationContext)
+                    val repository = WomanCompanionRepository(database.womanCompanionDao())
+                    val factory = WomanCompanionViewModelFactory(application, repository)
+                    val vm = ViewModelProvider(this, factory)[WomanCompanionViewModel::class.java]
+                    lifecycleScope.launch {
+                        pendingVoiceFeedbackState.value = vm.executeVoiceCommandAsync(spoken)
+                    }
+                } catch (e: Exception) {
+                    com.example.util.AppLogger.w("MainActivity", "Voice command failed", e)
+                }
+            }
+        }
+    }
+
+    private fun launchQuickVoiceCommand() {
+        try {
+            val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(
+                    android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                )
+                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
+                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
+                putExtra(
+                    android.speech.RecognizerIntent.EXTRA_PROMPT,
+                    "قولي أمركِ السريع (مثل: شربت كوباية مية / مشيت 3000 خطوة)..."
+                )
+            }
+            voiceCommandLauncher.launch(intent)
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(
+                this,
+                "ميزة الإدخال الصوتي غير متاحة على هذا الجهاز حالياً",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     private fun parseDeepLinkIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra(com.example.widget.WomanCompanionAppWidget.EXTRA_TRIGGER_VOICE_COMMAND, false)) {
+            pendingVoiceTriggerState.value = true
+            intent.removeExtra(com.example.widget.WomanCompanionAppWidget.EXTRA_TRIGGER_VOICE_COMMAND)
+        }
         if (intent.hasExtra(ReminderScheduler.EXTRA_TARGET_TAB)) {
             val tab = intent.getIntExtra(ReminderScheduler.EXTRA_TARGET_TAB, 0)
             val sub = intent.getStringExtra(ReminderScheduler.EXTRA_TARGET_SUBSCREEN)
@@ -185,6 +240,7 @@ class MainActivity : ComponentActivity() {
         MedicationMonitorWorker.enqueuePeriodicWork(applicationContext)
         com.example.worker.WeeklyDigestWorker.enqueuePeriodicWork(applicationContext)
         com.example.worker.JouriLearningWorker.enqueuePeriodicWork(applicationContext)
+        com.example.worker.EveningGapCheckWorker.enqueuePeriodicWork(applicationContext)
         val repository = WomanCompanionRepository(database.womanCompanionDao())
         val factory = WomanCompanionViewModelFactory(application, repository)
         val viewModel = ViewModelProvider(this, factory)[WomanCompanionViewModel::class.java]
@@ -330,6 +386,60 @@ class MainActivity : ComponentActivity() {
                     pregState == null || pregState?.isOnboardingCompleted == false -> "ONBOARDING"
                     else -> "MAIN"
                 }
+                val pendingVoiceTrigger by pendingVoiceTriggerState
+                val pendingVoiceFeedback by pendingVoiceFeedbackState
+                val snackbarHostState = remember { SnackbarHostState() }
+
+                LaunchedEffect(pendingVoiceTrigger, rootPhase) {
+                    if (pendingVoiceTrigger && rootPhase == "MAIN") {
+                        pendingVoiceTriggerState.value = false
+                        launchQuickVoiceCommand()
+                    }
+                }
+
+                LaunchedEffect(viewModel) {
+                    viewModel.foodMedInteractionAlerts.collect { alert ->
+                        val hrs = alert.recommendedGapMinutes / 60
+                        val actionLabel = if (hrs >= 1 && alert.recommendedGapMinutes % 60 == 0) {
+                            "ذكّريني بعد $hrs س"
+                        } else {
+                            "ذكّريني بعد ${alert.recommendedGapMinutes} د"
+                        }
+                        val result = snackbarHostState.showSnackbar(
+                            message = "${alert.title}: ${alert.message}",
+                            actionLabel = actionLabel,
+                            withDismissAction = true,
+                            duration = SnackbarDuration.Long
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            ReminderScheduler.scheduleInteractionGapReminder(
+                                context = this@MainActivity,
+                                gapMinutes = alert.recommendedGapMinutes,
+                                title = "انتهى الفاصل الزمني الآمن 💊",
+                                body = "مرّ الوقت المقترح بعد «${alert.title}» — يمكنكِ الآن المتابعة بأمان 🌸"
+                            )
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "تم ضبط تذكير بعد ${if (hrs >= 1 && alert.recommendedGapMinutes % 60 == 0) "$hrs ساعة" else "${alert.recommendedGapMinutes} دقيقة"} ⏰",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+
+                LaunchedEffect(pendingVoiceFeedback) {
+                    val feedback = pendingVoiceFeedback ?: return@LaunchedEffect
+                    pendingVoiceFeedbackState.value = null
+                    val res = snackbarHostState.showSnackbar(
+                        message = feedback.message,
+                        actionLabel = if (feedback.matched) "تم" else "اسألي جوري",
+                        duration = SnackbarDuration.Long
+                    )
+                    if (!feedback.matched && res == SnackbarResult.ActionPerformed) {
+                        showJouriChat = true
+                    }
+                }
+
                 LaunchedEffect(pendingDeepLink, rootPhase, isBabyDataLoaded, showBabyTab) {
                     val target = pendingDeepLink
                     if (target != null && rootPhase == "MAIN" && isBabyDataLoaded) {
@@ -689,6 +799,17 @@ class MainActivity : ComponentActivity() {
                                     .fillMaxSize()
                                     .background(SoftTheme.BackgroundBrush),
                                 containerColor = MaterialTheme.colorScheme.background,
+                                snackbarHost = {
+                                    SnackbarHost(hostState = snackbarHostState) { data ->
+                                        Snackbar(
+                                            snackbarData = data,
+                                            containerColor = SoftTheme.CardSlate,
+                                            contentColor = SoftTheme.TextWhite,
+                                            actionColor = SoftTheme.EmeraldPrimary,
+                                            shape = RoundedCornerShape(16.dp)
+                                        )
+                                    }
+                                },
                                 topBar = {
                                     if (!isViewingSettings && pagerState.currentPage != 0) {
                                         Row(
@@ -922,6 +1043,7 @@ class MainActivity : ComponentActivity() {
                                                             viewModel = viewModel,
                                                             onNavigateToSettings = { isViewingSettings = true },
                                                             onOpenJouriChat = { showJouriChat = true },
+                                                            onVoiceCommandClick = ::launchQuickVoiceCommand,
                                                             onNavigateToTab = navigateToPage,
                                                             hasUnreadNotifications = hasUnreadNotifications,
                                                             onOpenNotifications = {

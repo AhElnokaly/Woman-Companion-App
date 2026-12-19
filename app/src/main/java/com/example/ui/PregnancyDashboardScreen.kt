@@ -130,6 +130,7 @@ fun PregnancyDashboardScreen(
     viewModel: WomanCompanionViewModel,
     onNavigateToSettings: () -> Unit,
     onOpenJouriChat: () -> Unit = {},
+    onVoiceCommandClick: () -> Unit = {},
     onNavigateToTab: (Int) -> Unit = {},
     hasUnreadNotifications: Boolean = false,
     onOpenNotifications: () -> Unit = onNavigateToSettings
@@ -152,6 +153,11 @@ fun PregnancyDashboardScreen(
     val allWaterLogs by viewModel.allWaterLogsState.collectAsStateWithLifecycle()
     val allNutritionLogs by viewModel.allNutritionLogsState.collectAsStateWithLifecycle()
     val allSleepLogs by viewModel.allSleepLogsState.collectAsStateWithLifecycle()
+    val allStepLogs by viewModel.allStepLogsState.collectAsStateWithLifecycle()
+    val symptomLogs by viewModel.symptomLogsState.collectAsStateWithLifecycle()
+    val bpLogs by viewModel.bloodPressureLogsState.collectAsStateWithLifecycle()
+    val jouriMemory by viewModel.jouriMemoryState.collectAsStateWithLifecycle()
+    val weatherExtraWaterMl = weatherState?.extraWaterMl ?: 0
     val adherenceLogs by viewModel.allMedicationAdherenceLogsState.collectAsStateWithLifecycle()
     val babyProfiles by viewModel.allBabyProfilesState.collectAsStateWithLifecycle()
     
@@ -163,6 +169,8 @@ fun PregnancyDashboardScreen(
     var showScoreBreakdownDialog by remember { mutableStateOf(false) }
     var showAddBpDialog by remember { mutableStateOf(false) }
     var showAddJournalDialog by remember { mutableStateOf(false) }
+    var showMedicalReportDialog by remember { mutableStateOf(false) }
+    var showHealthTrendsDialog by remember { mutableStateOf(false) }
 
     var showBabyInfoDialog by remember { mutableStateOf(false) }
     var babyGenderInput by remember { mutableStateOf(pregState?.babyGender ?: "") }
@@ -257,6 +265,79 @@ fun PregnancyDashboardScreen(
         (todayTakenMedCount.toFloat() / activeMedications.size.toFloat()).coerceIn(0f, 1f)
     } else null
 
+    val dailyPriority = remember(
+        pregState,
+        allWaterLogs,
+        allNutritionLogs,
+        allSleepLogs,
+        symptomLogs,
+        bpLogs,
+        allStepLogs,
+        activeMedications,
+        adherenceLogs,
+        appointments,
+        jouriMemory,
+        weatherExtraWaterMl,
+        todayStartMillis,
+        currentHour
+    ) {
+        DailyPriorityEngine.evaluate(
+            pregnancy = pregState,
+            waterLogs = allWaterLogs,
+            nutritionLogs = allNutritionLogs,
+            sleepLogs = allSleepLogs,
+            symptomLogs = symptomLogs,
+            bpLogs = bpLogs,
+            stepLogs = allStepLogs,
+            activeMedications = activeMedications,
+            adherenceLogs = adherenceLogs,
+            appointments = appointments,
+            jouriMemory = jouriMemory,
+            extraWaterFromWeatherMl = weatherExtraWaterMl
+        )
+    }
+
+    val doctorPrep = remember(
+        appointments,
+        bpLogs,
+        symptomLogs,
+        adherenceLogs,
+        allWaterLogs,
+        jouriMemory,
+        todayStartMillis
+    ) {
+        DailyPriorityEngine.buildDoctorVisitPrep(
+            appointments = appointments,
+            bpLogs = bpLogs,
+            symptomLogs = symptomLogs,
+            adherenceLogs = adherenceLogs,
+            waterLogs = allWaterLogs,
+            jouriMemory = jouriMemory,
+            windowHours = 48L
+        )
+    }
+
+    var isMorningPulseDismissed by rememberSaveable(todayStartMillis) { mutableStateOf(false) }
+    val morningPulse = remember(
+        pregState,
+        allSleepLogs,
+        allWaterLogs,
+        allStepLogs,
+        stepGoal,
+        weatherExtraWaterMl,
+        todayStartMillis,
+        currentHour
+    ) {
+        MorningPulseEngine.evaluate(
+            pregnancy = pregState,
+            sleepLogs = allSleepLogs,
+            waterLogs = allWaterLogs,
+            stepLogs = allStepLogs,
+            baseDailyStepTarget = stepGoal,
+            extraWaterFromWeatherMl = weatherExtraWaterMl
+        )
+    }
+
     val dailyProgressScore = remember(waterFraction, caloriesFraction, sleepFraction, stepsFraction, medsFraction) {
         val score = if (medsFraction != null) {
             (waterFraction * 0.25f + caloriesFraction * 0.25f + sleepFraction * 0.20f + stepsFraction * 0.15f + medsFraction * 0.15f) * 100f
@@ -301,6 +382,7 @@ fun PregnancyDashboardScreen(
                 onNotificationsClick = onOpenNotifications,
                 onSettingsClick = onNavigateToSettings,
                 onToggleTheme = { viewModel.toggleDarkMode() },
+                onVoiceCommandClick = onVoiceCommandClick,
                 hasUnreadNotifications = hasUnreadNotifications
             )
         }
@@ -372,6 +454,47 @@ fun PregnancyDashboardScreen(
                         contentDescription = "تخصيص لوحة التحكم",
                         tint = SoftTheme.EmeraldPrimary,
                         modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // ☀️ نبض الصباح + 🎯 أولوية يومكِ + التحضير التلقائي لموعد الطبيبة
+        if (selectedFilterTab == 0 || selectedFilterTab == 1) {
+            if (morningPulse != null && !isMorningPulseDismissed) {
+                item {
+                    com.example.ui.dashboard.MorningPulseCard(
+                        summary = morningPulse,
+                        onDismiss = { isMorningPulseDismissed = true }
+                    )
+                }
+            }
+
+            item {
+                com.example.ui.dashboard.DailyPriorityCard(
+                    insight = dailyPriority,
+                    onActionClick = {
+                        when (dailyPriority.actionType) {
+                            PriorityActionType.OPEN_BP_LOG -> showAddBpDialog = true
+                            PriorityActionType.ADD_WATER_250 -> {
+                                viewModel.addWater(250)
+                                Toast.makeText(context, "تم تسجيل +٢٥٠ مل ماء 💧", Toast.LENGTH_SHORT).show()
+                            }
+                            PriorityActionType.OPEN_NUTRITION -> onNavigateToTab(2)
+                            PriorityActionType.OPEN_MEDS -> onNavigateToTab(3)
+                            PriorityActionType.OPEN_DOCTOR_REPORT -> showMedicalReportDialog = true
+                            PriorityActionType.OPEN_STEPS -> onNavigateToTab(3)
+                            PriorityActionType.NONE -> Unit
+                        }
+                    }
+                )
+            }
+
+            if (doctorPrep != null) {
+                item {
+                    com.example.ui.dashboard.DoctorVisitPrepBannerCard(
+                        summary = doctorPrep,
+                        onOpenReport = { showMedicalReportDialog = true }
                     )
                 }
             }
@@ -984,6 +1107,25 @@ fun PregnancyDashboardScreen(
         )
     }
 
+    // --- Doctor Visit Prep Medical Report Dialog ---
+    if (showMedicalReportDialog) {
+        com.example.ui.symptoms.MedicalReportDialog(
+            viewModel = viewModel,
+            onDismiss = { showMedicalReportDialog = false }
+        )
+    }
+
+    // --- Weekly / Monthly Cross-Signal Health Trends Dialog ---
+    if (showHealthTrendsDialog) {
+        com.example.ui.dashboard.HealthTrendsDialog(
+            waterLogs = allWaterLogs,
+            sleepLogs = allSleepLogs,
+            bpLogs = bpLogs,
+            symptomLogs = symptomLogs,
+            onDismiss = { showHealthTrendsDialog = false }
+        )
+    }
+
     // --- Journal Quick Logging Dialog ---
     if (showAddJournalDialog) {
         AddPregnancyJournalDialog(
@@ -1180,6 +1322,15 @@ fun PregnancyDashboardScreen(
                                 Text("💧 شرب الماء", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                                 Text("$todayWaterMl / $waterTarget مل", color = SoftTheme.EmeraldPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                             }
+                            if (morningPulse != null && morningPulse.flexibleWaterTargetMl != waterTarget) {
+                                Text(
+                                    text = "هدف اليوم المرن: ${morningPulse.flexibleWaterTargetMl} مل ☀️",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = SoftTheme.MintTeal,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                )
+                            }
                             LinearProgressIndicator(
                                 progress = { waterFraction },
                                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
@@ -1257,6 +1408,15 @@ fun PregnancyDashboardScreen(
                                 Text("🚶‍♀️ خطوات النشاط", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                                 Text("$currentSteps / $stepGoal خطوة", color = SoftTheme.EmeraldPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                             }
+                            if (morningPulse != null && morningPulse.flexibleStepTarget != stepGoal) {
+                                Text(
+                                    text = "هدف اليوم المرن: ${morningPulse.flexibleStepTarget} خطوة ☀️",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = SoftTheme.MintTeal,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                )
+                            }
                             LinearProgressIndicator(
                                 progress = { stepsFraction },
                                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
@@ -1291,6 +1451,17 @@ fun PregnancyDashboardScreen(
                             }
                         }
                     }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showScoreBreakdownDialog = false
+                        showHealthTrendsDialog = true
+                    },
+                    modifier = Modifier.testTag("open_health_trends_btn")
+                ) {
+                    Text("اتجاهات صحتكِ 📈", fontWeight = FontWeight.Bold, color = SoftTheme.MintTeal)
                 }
             },
             confirmButton = {

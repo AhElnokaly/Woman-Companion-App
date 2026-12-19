@@ -143,8 +143,12 @@ class JouriApiAndLearningTest {
             cloudAdaptiveAdvice = "استمري على وجبة صباحية غنية بالحديد."
         )
 
-        JouriLearningEngine.saveProfile(context, profile)
-        val restored = JouriLearningEngine.loadProfile(context)
+        kotlinx.coroutines.runBlocking {
+            JouriLearningEngine.saveProfileAsync(context, profile)
+        }
+        val restored = kotlinx.coroutines.runBlocking {
+            JouriLearningEngine.loadProfileAsync(context)
+        }
         assertEquals(4, restored.learningGeneration)
         assertEquals(22, restored.totalAnalyzedRecords)
         assertEquals("واصلي شرب الماء بانتظام 💧", restored.nextFocusTip)

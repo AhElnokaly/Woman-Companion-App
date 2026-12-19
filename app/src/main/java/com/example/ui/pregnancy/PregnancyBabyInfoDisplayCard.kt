@@ -129,7 +129,7 @@ fun PregnancyBabyInfoDisplayCard(
             if (hasFetalLog) {
                 val log = latestFetalLog!!
                 val std = FetalStandardData.getStandardForWeek(log.pregnancyWeek)
-                val isWeightNormal = std == null || (log.weightGrams >= std.weightGrams * 0.8 && log.weightGrams <= std.weightGrams * 1.25)
+                val isWeightNormal = log.weightGrams >= std.weightGrams * 0.8 && log.weightGrams <= std.weightGrams * 1.25
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(

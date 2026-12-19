@@ -142,6 +142,48 @@ class JouriLearningWorker(
             }
 
             JouriLearningEngine.saveProfileAsync(appCtx, evolved)
+
+            // Auto-actuate Jouri's memory decision on afternoon hydration boost notification
+            if (evolved.shouldBoostWaterReminders && prefsSnapshot.isWaterReminderEnabled) {
+                val boostCal = java.util.Calendar.getInstance().apply {
+                    set(java.util.Calendar.HOUR_OF_DAY, 15)
+                    set(java.util.Calendar.MINUTE, 0)
+                    set(java.util.Calendar.SECOND, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                    if (timeInMillis <= System.currentTimeMillis()) {
+                        add(java.util.Calendar.DAY_OF_YEAR, 1)
+                    }
+                }
+                val triggerAt = if (prefsSnapshot.quietHoursEnabled &&
+                    ReminderScheduler.isWithinQuietHours(
+                        boostCal.get(java.util.Calendar.HOUR_OF_DAY),
+                        prefsSnapshot.quietHoursStartHour,
+                        prefsSnapshot.quietHoursEndHour
+                    )
+                ) {
+                    ReminderScheduler.computeNextNonQuietTimeMillis(
+                        boostCal.timeInMillis,
+                        prefsSnapshot.quietHoursStartHour,
+                        prefsSnapshot.quietHoursEndHour
+                    )
+                } else {
+                    boostCal.timeInMillis
+                }
+                val avgText = if (evolved.avgWaterMl7d > 0) "متوسطكِ مؤخراً ${evolved.avgWaterMl7d} مل (${evolved.hydrationCompliancePct}%). " else ""
+                ReminderScheduler.scheduleReminder(
+                    context = appCtx,
+                    id = ReminderScheduler.HYDRATION_BOOST_NOTIFICATION_ID,
+                    triggerTimeMillis = triggerAt,
+                    title = "دفعة ترطيب ذكية من جوري 💧",
+                    body = "${avgText}كوب ماء الآن يساعد على رفع طاقتكِ والوقاية من الصداع 🌸",
+                    recurrence = com.example.reminder.RecurrenceType.DAILY,
+                    category = com.example.reminder.ReminderCategory.WATER,
+                    targetTab = 2
+                )
+            } else {
+                ReminderScheduler.cancelReminder(appCtx, ReminderScheduler.HYDRATION_BOOST_NOTIFICATION_ID)
+            }
+
             return evolved
         }
 

@@ -390,7 +390,7 @@ fun JouriNotificationsDialog(
             .filter { !it.completed && (it.dateTime - now) in 0..fortyEightHours }
             .sortedBy { it.dateTime }
         upcomingAppts.take(2).forEach { appt ->
-            val fmt = SimpleDateFormat("EEEE hh:mm a", Locale("ar"))
+            val fmt = SimpleDateFormat("EEEE hh:mm a", Locale.forLanguageTag("ar"))
             val docPart = appt.doctorName?.takeIf { it.isNotBlank() }?.let { " مع د. $it" } ?: ""
             list.add(
                 SmartAlertItem(

@@ -343,6 +343,43 @@ fun JouriChatDialog(
                         val amt = actionValue as? Int ?: 250
                         viewModel.addWater(amt)
                     }
+                    "steps" -> {
+                        val stepsCount = actionValue as? Int ?: 0
+                        if (stepsCount > 0) viewModel.addSteps(stepsCount)
+                    }
+                    "sleep" -> {
+                        val hrs = actionValue as? Double ?: 0.0
+                        if (hrs >= 0.5) {
+                            val end = System.currentTimeMillis()
+                            val start = end - (hrs * 3600_000.0).toLong()
+                            val quality = when {
+                                hrs in 7.0..9.0 -> 88
+                                hrs in 6.0..7.0 -> 74
+                                hrs >= 9.0 -> 80
+                                else -> 58
+                            }
+                            viewModel.addSleepLog(
+                                startTime = start,
+                                endTime = end,
+                                qualityScore = quality,
+                                notes = "مسجّل تلقائياً عبر $companionName 🌙"
+                            )
+                        }
+                    }
+                    "bp" -> {
+                        val pair = actionValue as? Pair<*, *>
+                        val sys = pair?.first as? Int
+                        val dia = pair?.second as? Int
+                        if (sys != null && dia != null) {
+                            viewModel.addBloodPressureLog(sys, dia, null, "مسجّل تلقائياً عبر $companionName 🩺")
+                        }
+                    }
+                    "med_taken" -> {
+                        val medName = actionValue as? String ?: ""
+                        if (medName.isNotBlank()) {
+                            viewModel.markMedicationTakenByName(medName)
+                        }
+                    }
                     "symptom" -> {
                         val pair = actionValue as? Pair<*, *>
                         val symName = pair?.first as? String ?: "مغص وألم"
@@ -413,8 +450,8 @@ fun JouriChatDialog(
             $liveContextSummary
 
             تعليمات الأفعال الذكية التلقائية:
-            إذا أخبرتكِ المستخدمة في رسالتها أنها شربت ماءً، قاست ضغط الدم، تناولت وجبة، شعرت بعرض جديد، أرضعت طفلها، أو تريد تحديد موعد طبي؛ يمكنكِ إلحاق سطر واحد فقط في نهاية الرد بصيغة:
-            [ACTION:{"type":"water","ml":250}] أو [ACTION:{"type":"bp","systolic":120,"diastolic":80}] أو [ACTION:{"type":"symptom","name":"صداع","severity":5}] أو [ACTION:{"type":"meal","mealType":"غداء","description":"سلطة وعدس","calories":320,"iron":5.0,"calcium":90.0}] أو [ACTION:{"type":"appointment","title":"متابعة طبيبة","daysFromNow":2}] أو [ACTION:{"type":"baby_feed","feedType":"رضاعة طبيعية","durationMinutes":15}]
+            إذا أخبرتكِ المستخدمة في رسالتها أنها شربت ماءً، مشت خطوات، نامت ساعات محددة، تناولت دواءً، قاست ضغط الدم، تناولت وجبة، شعرت بعرض جديد، أرضعت طفلها، أو تريد تحديد موعد طبي؛ يمكنكِ إلحاق سطر واحد فقط في نهاية الرد بصيغة:
+            [ACTION:{"type":"water","ml":250}] أو [ACTION:{"type":"steps","steps":3000}] أو [ACTION:{"type":"sleep","hours":7.5}] أو [ACTION:{"type":"med_taken","name":"الحديد"}] أو [ACTION:{"type":"bp","systolic":120,"diastolic":80}] أو [ACTION:{"type":"symptom","name":"صداع","severity":5}] أو [ACTION:{"type":"meal","mealType":"غداء","description":"سلطة وعدس","calories":320,"iron":5.0,"calcium":90.0}] أو [ACTION:{"type":"appointment","title":"متابعة طبيبة","daysFromNow":2}] أو [ACTION:{"type":"baby_feed","feedType":"رضاعة طبيعية","durationMinutes":15}]
             ألحقي [ACTION:...] فقط عند وجود بيانات فعلية واضحة للتسجيل.
         """.trimIndent()
 

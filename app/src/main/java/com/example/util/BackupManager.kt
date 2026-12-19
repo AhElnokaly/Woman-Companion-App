@@ -123,7 +123,7 @@ object BackupManager {
                 cursor.close()
             }
 
-            if (isValid && db != null) {
+            if (isValid) {
                 // Perform PRAGMA integrity_check before re-keying
                 val integrityCursor = db.query("PRAGMA integrity_check;")
                 var integrityOk = false

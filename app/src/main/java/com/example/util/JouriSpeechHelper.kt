@@ -21,7 +21,7 @@ class JouriSpeechManager(private val context: Context) {
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 // Try Arabic locale first
-                val arabicLocale = Locale("ar")
+                val arabicLocale = Locale.forLanguageTag("ar")
                 val result = tts?.setLanguage(arabicLocale)
                 if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
                     // Fallback to default

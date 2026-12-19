@@ -17,6 +17,7 @@ class BootReceiver : BroadcastReceiver() {
                 MedicationMonitorWorker.enqueuePeriodicWork(context)
                 com.example.worker.WeeklyDigestWorker.enqueuePeriodicWork(context)
                 com.example.worker.JouriLearningWorker.enqueuePeriodicWork(context)
+                com.example.worker.EveningGapCheckWorker.enqueuePeriodicWork(context)
             } catch (e: Exception) {
                 com.example.util.AppLogger.e("BootReceiver", "Failed to reschedule reminders on boot", e)
             }

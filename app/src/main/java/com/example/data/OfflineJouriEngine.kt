@@ -150,6 +150,64 @@ object OfflineJouriEngine {
         }
         val qForm = detectQuestionForm(userInput)
 
+        // 0. Fast Offline Colloquial Command Logging (steps, sleep, water, bp, medication taken)
+        val parsedCommand = OfflineColloquialParser.parseColloquialCommand(userInput)
+        if (parsedCommand != null) {
+            return when (parsedCommand) {
+                is JouriStructuredAction.AddSteps -> OfflineResponse(
+                    replyText = "عاش يا $nameToUse! 🚶‍♀️✨ تم تسجيل **+${parsedCommand.steps} خطوة** تلقائياً في عداد خطواتكِ (إجمالي اليوم سيصبح **${todaySteps + parsedCommand.steps} خطوة** من هدف $targetSteps).",
+                    actionType = "steps",
+                    actionValue = parsedCommand.steps,
+                    isSpecificMatch = true
+                )
+                is JouriStructuredAction.AddSleep -> {
+                    val formatted = String.format(java.util.Locale.US, "%.1f", parsedCommand.durationHours)
+                    val tip = if (parsedCommand.durationHours < 6.5) {
+                        "نومكِ أقل من المعدل المريح — حاولي أخذ قيلولة قصيرة أو الراحة مبكراً الليلة 🌙."
+                    } else {
+                        "مدة نوم ممتازة لصحتكِ وتجديد طاقتكِ! 😴💚"
+                    }
+                    OfflineResponse(
+                        replyText = "تم تسجيل نومكِ (**$formatted ساعة**) تلقائياً في محلل النوم الذكي! $tip",
+                        actionType = "sleep",
+                        actionValue = parsedCommand.durationHours,
+                        isSpecificMatch = true
+                    )
+                }
+                is JouriStructuredAction.AddWater -> OfflineResponse(
+                    replyText = "صحة وهنا يا $nameToUse! 💧 تمت إضافة **+${parsedCommand.amountMl} مل** لعداد الماء تلقائياً (الإجمالي الآن **${todayWaterLogged + parsedCommand.amountMl} مل**).",
+                    actionType = "water",
+                    actionValue = parsedCommand.amountMl,
+                    isSpecificMatch = true
+                )
+                is JouriStructuredAction.AddBloodPressure -> {
+                    val statusNote = if (parsedCommand.systolic >= 140 || parsedCommand.diastolic >= 90) {
+                        "⚠️ القياس مرتفع قليلاً — ارتاحي وأعيدي القياس بعد 10 دقائق وتواصلي مع طبيبتكِ إذا استمر."
+                    } else if (parsedCommand.systolic < 90 || parsedCommand.diastolic < 60) {
+                        "📉 القياس منخفض قليلاً — اشربي كوب ماء وارفعي قدميكِ برفق."
+                    } else {
+                        "القياس مطمئن ومتوازن، دمتِ بألف عافية! 💚"
+                    }
+                    OfflineResponse(
+                        replyText = "تم تسجيل قياس الضغط **${parsedCommand.systolic}/${parsedCommand.diastolic}** تلقائياً في سجلاتكِ! 🩺 $statusNote",
+                        actionType = "bp",
+                        actionValue = Pair(parsedCommand.systolic, parsedCommand.diastolic),
+                        isSpecificMatch = true
+                    )
+                }
+                is JouriStructuredAction.MarkMedicationTaken -> OfflineResponse(
+                    replyText = "ممتازة والتزام رائع يا $nameToUse! 💊✨ تم تسجيل تناول جرعة **«${parsedCommand.medicationName}»** تلقائياً في سجل أدويتكِ.",
+                    actionType = "med_taken",
+                    actionValue = parsedCommand.medicationName,
+                    isSpecificMatch = true
+                )
+                else -> OfflineResponse(
+                    replyText = "تم تسجيل رسالتكِ بنجاح يا $nameToUse! 🌸",
+                    isSpecificMatch = false
+                )
+            }
+        }
+
         // 1. High Blood Pressure (الضغط العالي) offline advice and foods
         if (normalizedInput.contains("ضغط عالي") || normalizedInput.contains("ضغط مرتفع") || normalizedInput.contains("الضغط العالي")) {
             val highBpFoods = EgyptianFoodRepository.presetFoods.filter { 

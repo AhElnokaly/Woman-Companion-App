@@ -105,6 +105,15 @@ class WomanCompanionViewModel(
     private val _cloudAiConsentState = MutableStateFlow(false)
     val cloudAiConsentState: StateFlow<Boolean> = _cloudAiConsentState.asStateFlow()
 
+    private val _foodMedInteractionAlerts = MutableSharedFlow<FoodMedInteractionAlert>(extraBufferCapacity = 4)
+    val foodMedInteractionAlerts: SharedFlow<FoodMedInteractionAlert> = _foodMedInteractionAlerts.asSharedFlow()
+
+    data class VoiceCommandResult(
+        val matched: Boolean,
+        val message: String,
+        val spokenText: String
+    )
+
     fun setCloudAiConsent(consented: Boolean) {
         viewModelScope.launch(coroutineExceptionHandler) {
             apiKeyRepository.setCloudAiConsent(consented)
@@ -336,11 +345,130 @@ class WomanCompanionViewModel(
                         applied.add("👶 رعاية ${activeBaby.name} (${action.feedType})")
                     }
                 }
+                is JouriStructuredAction.AddSteps -> {
+                    addSteps(action.steps)
+                    applied.add("🚶‍♀️ خطوات (+${action.steps})")
+                }
+                is JouriStructuredAction.AddSleep -> {
+                    val endTime = System.currentTimeMillis()
+                    val durationMs = (action.durationHours * 3600_000.0).toLong()
+                    val startTime = endTime - durationMs
+                    val computedQuality = when {
+                        action.durationHours in 7.0..9.0 -> 88
+                        action.durationHours in 6.0..7.0 -> 74
+                        action.durationHours >= 9.0 -> 80
+                        else -> 58
+                    }
+                    addSleepLog(
+                        startTime = startTime,
+                        endTime = endTime,
+                        qualityScore = computedQuality,
+                        notes = action.notes ?: "مسجّل تلقائياً عبر $companion 🌙"
+                    )
+                    val hrsLabel = String.format(java.util.Locale.US, "%.1f", action.durationHours)
+                    applied.add("🌙 نوم ($hrsLabel ساعة)")
+                }
+                is JouriStructuredAction.MarkMedicationTaken -> {
+                    val matched = markMedicationTakenByName(action.medicationName)
+                    if (matched != null) {
+                        applied.add("💊 جرعة (${matched.name})")
+                    } else {
+                        applied.add("💊 ملاحظة جرعة (${action.medicationName})")
+                    }
+                }
             }
         }
         return if (applied.isNotEmpty()) {
             "✅ تم الحفظ تلقائياً في سجلاتكِ: ${applied.joinToString(" • ")}"
         } else null
+    }
+
+    fun markMedicationTakenByName(rawName: String): MedicationLog? {
+        val normQuery = EgyptianFoodRepository.normalizeText(rawName).lowercase().trim()
+        if (normQuery.isBlank()) return null
+        val candidates = activeMedicationsState.value.ifEmpty { allMedicationsState.value }
+        return applyMatchedMedicationTaken(rawName, normQuery, candidates)
+    }
+
+    suspend fun executeVoiceCommandAsync(spokenText: String): VoiceCommandResult {
+        val cleaned = spokenText.trim()
+        if (cleaned.isBlank()) {
+            return VoiceCommandResult(false, "لم أسمع الأمر بوضوح، جرّبي مرة أخرى 🎤", cleaned)
+        }
+        val action = OfflineColloquialParser.parseColloquialCommand(cleaned)
+            ?: return VoiceCommandResult(
+                matched = false,
+                message = "سمعتُ: «$cleaned» — لم أعرفه كأمر سريع. اسألي جوري؟",
+                spokenText = cleaned
+            )
+        if (action is JouriStructuredAction.MarkMedicationTaken) {
+            val matched = markMedicationTakenByNameAsync(action.medicationName)
+            val msg = if (matched != null) {
+                "✅ تم الحفظ تلقائياً في سجلاتكِ: 💊 جرعة (${matched.name})"
+            } else {
+                "✅ تم الحفظ تلقائياً في سجلاتكِ: 💊 ملاحظة جرعة (${action.medicationName})"
+            }
+            return VoiceCommandResult(true, msg, cleaned)
+        }
+        val summary = executeJouriActions(listOf(action))
+        return if (!summary.isNullOrBlank()) {
+            VoiceCommandResult(true, summary, cleaned)
+        } else {
+            VoiceCommandResult(false, "تعذّر حفظ الأمر الصوتي «$cleaned».", cleaned)
+        }
+    }
+
+    private suspend fun markMedicationTakenByNameAsync(rawName: String): MedicationLog? {
+        val normQuery = EgyptianFoodRepository.normalizeText(rawName).lowercase().trim()
+        if (normQuery.isBlank()) return null
+        val activeMeds = repository.activeMedicationsFlow.firstOrNull().orEmpty()
+        val candidates = activeMeds.ifEmpty { repository.allMedicationsFlow.firstOrNull().orEmpty() }
+        return applyMatchedMedicationTaken(rawName, normQuery, candidates)
+    }
+
+    private fun applyMatchedMedicationTaken(
+        rawName: String,
+        normQuery: String,
+        candidates: List<MedicationLog>
+    ): MedicationLog? {
+        val matched = candidates.firstOrNull { med ->
+            val medNorm = EgyptianFoodRepository.normalizeText(med.name).lowercase()
+            medNorm.contains(normQuery) || normQuery.contains(medNorm) ||
+                normQuery.split(" ").filter { it.length >= 3 }.any { token -> medNorm.contains(token) }
+        }
+        if (matched != null) {
+            recordMedicationAdherence(matched.id, System.currentTimeMillis(), "TAKEN")
+            if (matched.remainingQuantity > 0) {
+                decrementMedicationStock(matched, 1)
+            }
+            return matched
+        } else {
+            addSymptom(
+                symptom = "تناول: $rawName",
+                severity = 1,
+                notes = "تم تسجيل تناول الجرعة تلقائياً عبر جوري (أضيفي الدواء في جدول الأدوية لمتابعة أدق) 💊"
+            )
+            return null
+        }
+    }
+
+    fun executeVoiceCommand(spokenText: String): VoiceCommandResult {
+        val cleaned = spokenText.trim()
+        if (cleaned.isBlank()) {
+            return VoiceCommandResult(false, "لم أسمع الأمر بوضوح، جرّبي مرة أخرى 🎤", cleaned)
+        }
+        val action = OfflineColloquialParser.parseColloquialCommand(cleaned)
+            ?: return VoiceCommandResult(
+                matched = false,
+                message = "سمعتُ: «$cleaned» — لم أعرفه كأمر سريع. اسألي جوري؟",
+                spokenText = cleaned
+            )
+        val summary = executeJouriActions(listOf(action))
+        return if (!summary.isNullOrBlank()) {
+            VoiceCommandResult(true, summary, cleaned)
+        } else {
+            VoiceCommandResult(false, "تعذّر حفظ الأمر الصوتي «$cleaned».", cleaned)
+        }
     }
 
     fun applyJouriNotificationRecommendation(): String {
@@ -1718,6 +1846,18 @@ class WomanCompanionViewModel(
             if (finalWaterBenefit > 0) {
                 addWater(finalWaterBenefit, recordInUndo = false)
             }
+            val nowMs = getCurrentTime()
+            val freshAdherence = repository.allMedicationAdherenceLogsFlow.firstOrNull().orEmpty()
+            val freshMeds = repository.allMedicationsFlow.firstOrNull().orEmpty()
+            val interaction = FoodMedInteractionEngine.checkAfterMealLogged(
+                mealDescription = description,
+                recentAdherenceLogs = freshAdherence,
+                allMedications = freshMeds,
+                nowMillis = nowMs
+            )
+            if (interaction != null) {
+                _foodMedInteractionAlerts.tryEmit(interaction)
+            }
             notifyLocalDataSaved()
         }
     }
@@ -1801,6 +1941,22 @@ class WomanCompanionViewModel(
             repository.insertMedicationAdherenceLog(log)
             if (status == "TAKEN") {
                 ReminderScheduler.dismissDisplayedMedicationNotifications(getApplication(), medicationId)
+                val freshMeds = repository.allMedicationsFlow.firstOrNull().orEmpty()
+                val med = freshMeds.firstOrNull { it.id == medicationId }
+                if (med != null) {
+                    val freshNutrition = repository.allNutritionLogsFlow.firstOrNull().orEmpty()
+                    val freshAdherence = repository.allMedicationAdherenceLogsFlow.firstOrNull().orEmpty()
+                    val interaction = FoodMedInteractionEngine.checkAfterMedicationTaken(
+                        medication = med,
+                        recentNutritionLogs = freshNutrition,
+                        recentAdherenceLogs = freshAdherence,
+                        allMedications = freshMeds,
+                        nowMillis = log.actualTime ?: System.currentTimeMillis()
+                    )
+                    if (interaction != null) {
+                        _foodMedInteractionAlerts.tryEmit(interaction)
+                    }
+                }
             }
             notifyLocalDataSaved()
             WomanCompanionAppWidget.updateAllWidgets(getApplication())

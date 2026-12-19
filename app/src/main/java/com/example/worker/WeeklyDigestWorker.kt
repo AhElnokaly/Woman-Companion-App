@@ -18,25 +18,64 @@ class WeeklyDigestWorker(
 ) : CoroutineWorker(context, workerParams) {
 
     override suspend fun doWork(): Result {
-        val db = AppDatabase.getDatabase(context.applicationContext)
+        val appCtx = context.applicationContext
+        val db = AppDatabase.getDatabase(appCtx)
         val dao = db.womanCompanionDao()
         val activePreg = dao.getPregnancy()
 
-        val streak = com.example.data.AppPreferencesRepository.getInstance(context).snapshot().workoutStreak
-
-        val title = "ملخصكِ الأسبوعي الشخصي 🌸"
-        val body = if (activePreg != null && activePreg.isPregnant && activePreg.lastPeriodDate != null) {
-            val diffMs = (System.currentTimeMillis() - activePreg.lastPeriodDate).coerceAtLeast(0L)
-            val weeks = (diffMs / (7 * 24 * 60 * 60 * 1000L)).toInt().coerceIn(1, 42)
-            val standard = com.example.ui.FetalStandardData.getStandardForWeek(weeks)
-            "أنتِ في الأسبوع $weeks (الجنين بحجم ${standard.fruitComparison} ${standard.icon}). سلسلة نشاطكِ: $streak أيام! جوري تتمنى لكِ أسبوعاً ملؤه العافية 💖"
+        val prefs = com.example.data.AppPreferencesRepository.getInstance(appCtx).snapshot()
+        val streak = prefs.workoutStreak
+        val now = System.currentTimeMillis()
+        val memory = if (prefs.jouriMemory.totalAnalyzedRecords == 0 ||
+            (now - prefs.jouriMemory.lastAnalyzedAtMillis) > 24L * 3600_000L
+        ) {
+            try {
+                JouriLearningWorker.runEvolutionPass(appCtx)
+            } catch (_: Exception) {
+                prefs.jouriMemory
+            }
         } else {
-            "سلسلة نشاطكِ والتزامكِ بصحتكِ هي $streak أيام! جوري فخورة بكِ وتتمنى لكِ أسبوعاً سعيداً 🌸"
+            prefs.jouriMemory
         }
 
-        val triggerAt = ReminderScheduler.nextNonQuietTriggerOrImmediate(context, 1000L)
+        val statsParts = mutableListOf<String>()
+        if (memory.avgWaterMl7d > 0) {
+            statsParts.add("💧 ماء ${memory.avgWaterMl7d} مل (${memory.hydrationCompliancePct}%)")
+        }
+        if (memory.avgSleepHours7d > 0.0) {
+            val sleepTxt = String.format(java.util.Locale.US, "%.1f", memory.avgSleepHours7d)
+            statsParts.add("🌙 نوم $sleepTxt س")
+        }
+        if (memory.avgSteps7d > 0) {
+            statsParts.add("🚶 ${memory.avgSteps7d} خطوة")
+        }
+        if (memory.medAdherencePct > 0) {
+            statsParts.add("💊 التزام ${memory.medAdherencePct}%")
+        }
+
+        val topPattern = memory.discoveredPatterns.firstOrNull()
+        val title = "ملخصكِ الأسبوعي الشخصي 🌸"
+        val body = buildString {
+            if (activePreg != null && activePreg.isPregnant && activePreg.lastPeriodDate != null) {
+                val diffMs = (now - activePreg.lastPeriodDate).coerceAtLeast(0L)
+                val weeks = (diffMs / (7 * 24 * 60 * 60 * 1000L)).toInt().coerceIn(1, 42)
+                val standard = com.example.ui.FetalStandardData.getStandardForWeek(weeks)
+                append("الأسبوع $weeks (${standard.fruitComparison} ${standard.icon}). ")
+            }
+            if (statsParts.isNotEmpty()) {
+                append(statsParts.joinToString(" • "))
+                append(". ")
+            }
+            if (!topPattern.isNullOrBlank()) {
+                append(topPattern)
+                append(" ")
+            }
+            append("سلسلة نشاطكِ: $streak أيام 🌸")
+        }.trim()
+
+        val triggerAt = ReminderScheduler.nextNonQuietTriggerOrImmediate(appCtx, 1000L)
         ReminderScheduler.scheduleReminder(
-            context = context,
+            context = appCtx,
             id = ReminderScheduler.WEEKLY_DIGEST_NOTIFICATION_ID,
             triggerTimeMillis = triggerAt,
             title = title,

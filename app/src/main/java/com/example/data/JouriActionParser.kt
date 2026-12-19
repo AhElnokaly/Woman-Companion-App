@@ -40,6 +40,13 @@ sealed class JouriStructuredAction {
         val amountMl: Int? = null,
         val notes: String? = null
     ) : JouriStructuredAction()
+    data class AddSteps(val steps: Int) : JouriStructuredAction()
+    data class AddSleep(
+        val durationHours: Double,
+        val qualityScore: Int = 75,
+        val notes: String? = null
+    ) : JouriStructuredAction()
+    data class MarkMedicationTaken(val medicationName: String) : JouriStructuredAction()
 }
 
 data class ParsedJouriReply(
@@ -144,6 +151,22 @@ object JouriActionParser {
                     val ml = if (obj.has("amountMl")) obj.optInt("amountMl").takeIf { it in 5..500 } else null
                     val notes = obj.optString("notes").takeIf { it.isNotBlank() }
                     JouriStructuredAction.AddBabyFeed(feedType, dur, ml, notes)
+                }
+                "steps", "walk" -> {
+                    val steps = obj.optInt("steps", obj.optInt("count", -1))
+                    if (steps in 10..50000) JouriStructuredAction.AddSteps(steps) else null
+                }
+                "sleep" -> {
+                    val hours = obj.optDouble("hours", obj.optDouble("durationHours", -1.0))
+                    if (hours in 0.5..18.0) {
+                        val quality = obj.optInt("quality", 75).coerceIn(10, 100)
+                        val notes = obj.optString("notes").takeIf { it.isNotBlank() }
+                        JouriStructuredAction.AddSleep(hours, quality, notes)
+                    } else null
+                }
+                "medication_taken", "take_med", "med_taken" -> {
+                    val name = obj.optString("name", obj.optString("medication")).trim()
+                    if (name.isNotBlank()) JouriStructuredAction.MarkMedicationTaken(name) else null
                 }
                 else -> null
             }

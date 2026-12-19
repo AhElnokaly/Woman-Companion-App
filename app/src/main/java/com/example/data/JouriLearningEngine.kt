@@ -132,6 +132,10 @@ object JouriLearningEngine {
         AppPreferencesRepository.getInstance(context).saveJouriMemory(profile)
     }
 
+    @Deprecated(
+        message = "Use saveProfileAsync inside a coroutine to avoid blocking the caller thread.",
+        replaceWith = ReplaceWith("saveProfileAsync(context, profile)")
+    )
     fun saveProfile(context: Context, profile: JouriMemoryProfile) {
         kotlinx.coroutines.runBlocking {
             saveProfileAsync(context, profile)

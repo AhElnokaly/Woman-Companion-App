@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
@@ -39,6 +40,7 @@ fun ModernHealthHeader(
     onNotificationsClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     onToggleTheme: () -> Unit = {},
+    onVoiceCommandClick: () -> Unit = {},
     hasUnreadNotifications: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -101,11 +103,32 @@ fun ModernHealthHeader(
             }
         }
 
-        // --- End Side (Left in Arabic RTL): Settings, Theme & Notification Icon ---
+        // --- End Side (Left in Arabic RTL): Voice, Settings, Theme & Notification Icon ---
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            Surface(
+                onClick = onVoiceCommandClick,
+                shape = CircleShape,
+                color = SoftTheme.MintAccent,
+                border = androidx.compose.foundation.BorderStroke(1.dp, SoftTheme.MintAccentBorder),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(40.dp)
+                    .testTag("quick_voice_command_btn")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.Mic,
+                        contentDescription = "تسجيل أمر صوتي سريع",
+                        tint = SoftTheme.EmeraldPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
             Surface(
                 onClick = onSettingsClick,
                 shape = CircleShape,

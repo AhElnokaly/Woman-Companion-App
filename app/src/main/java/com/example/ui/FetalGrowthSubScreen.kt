@@ -200,7 +200,7 @@ fun FetalGrowthSubScreen(viewModel: WomanCompanionViewModel) {
                                         color = SoftTheme.MintTeal,
                                         fontSize = 16.sp
                                     )
-                                    if (weightDeviationPercent != null && Math.abs(weightDeviationPercent) > 1.0) {
+                                    if (kotlin.math.abs(weightDeviationPercent) > 1.0) {
                                         val sign = if (weightDeviationPercent > 0) "+" else ""
                                         Text(
                                             text = "($sign${String.format(Locale.US, "%.1f", weightDeviationPercent)}% عن المتوسط)",
