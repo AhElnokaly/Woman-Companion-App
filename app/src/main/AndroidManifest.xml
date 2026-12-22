@@ -67,18 +67,48 @@
             android:enabled="true"
             android:exported="false" />
 
+        <activity
+            android:name="com.example.widget.WidgetConfigureActivity"
+            android:exported="true"
+            android:label="@string/widget_configure_title"
+            android:theme="@style/Theme.MyApplication">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name="com.example.widget.WomanCompanionAppWidget"
             android:enabled="true"
-            android:exported="true">
+            android:exported="true"
+            android:label="@string/widget_main_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.example.widget.ACTION_QUICK_ADD_WATER" />
+                <action android:name="com.example.widget.ACTION_UNDO_WATER" />
+                <action android:name="com.example.widget.ACTION_MARK_MED_TAKEN" />
+                <action android:name="com.example.widget.ACTION_QUICK_LOG_SYMPTOM" />
                 <action android:name="com.example.widget.ACTION_UPDATE_WIDGETS" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/app_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.JouriPillAppWidget"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/widget_pill_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/app_widget_pill_info" />
         </receiver>
 
         <provider

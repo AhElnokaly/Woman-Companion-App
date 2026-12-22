@@ -130,9 +130,16 @@ fun FetalGrowthSubScreen(viewModel: WomanCompanionViewModel) {
         item {
             if (pregnancyProgression != null) {
                 val currentWeek = pregnancyProgression.weeks.coerceIn(1, 42)
-                val liveStandard = FetalStandardData.getStandardForWeek(currentWeek)
+                val currentDays = pregnancyProgression.daysIntoWeek.coerceIn(0, 6)
+                val liveStandard = FetalStandardData.getInterpolatedStandard(currentWeek, currentDays)
                 val weightDeviationPercent = viewModel.getWeightDeviationForCurrentPregnancy() ?: 0.0
-                val estimatedWeightGrams = FetalStandardData.getEstimatedWeightGrams(currentWeek, weightDeviationPercent)
+                val estimatedWeightGrams = FetalStandardData.getEstimatedWeightGrams(currentWeek, weightDeviationPercent, currentDays)
+                val liveAssessment = FetalStandardData.assessFromWeight(
+                    week = currentWeek,
+                    actualWeightGrams = estimatedWeightGrams,
+                    daysIntoWeek = currentDays
+                )
+                val matchedStd = liveAssessment.weightMatchedStandard
                 Card(
                     colors = CardDefaults.cardColors(containerColor = SoftTheme.CardSlate),
                     shape = RoundedCornerShape(24.dp),
@@ -146,21 +153,18 @@ fun FetalGrowthSubScreen(viewModel: WomanCompanionViewModel) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
-                                        text = "الأسبوع الحالي ($currentWeek) ⏳",
+                                        text = "الأسبوع $currentWeek${if (currentDays > 0) " + $currentDays أيام" else ""} ⏳",
                                         fontWeight = FontWeight.Bold,
                                         color = SoftTheme.SoftPink,
                                         fontSize = 16.sp
                                     )
-                                    Text(
-                                        text = liveStandard.icon,
-                                        fontSize = 18.sp
-                                    )
+                                    Text(text = matchedStd.icon, fontSize = 18.sp)
                                 }
                                 Text(
-                                    text = "التقدير الحي الذكي لحجم ووزن طفلكِ الآن",
+                                    text = "تقدير حي يومي حسب النمو الفعلي • ${liveAssessment.percentileBand.shortLabel}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = SoftTheme.SoftGray
                                 )
@@ -168,20 +172,19 @@ fun FetalGrowthSubScreen(viewModel: WomanCompanionViewModel) {
                             Box(
                                 modifier = Modifier
                                     .background(SoftTheme.DeepSlate, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
-                                    text = liveStandard.fruitComparison,
+                                    text = matchedStd.fruitComparison,
                                     fontWeight = FontWeight.Bold,
                                     color = SoftTheme.TextWhite,
-                                    fontSize = 13.sp
+                                    fontSize = 12.sp
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                        // Live estimation metrics
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -195,7 +198,7 @@ fun FetalGrowthSubScreen(viewModel: WomanCompanionViewModel) {
                                     Text("الوزن التقديري الآن ⚖️", style = MaterialTheme.typography.bodySmall, color = SoftTheme.SoftGray)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "${estimatedWeightGrams.toInt()} جرام",
+                                        text = FetalStandardData.formatWeightArabic(estimatedWeightGrams),
                                         fontWeight = FontWeight.Bold,
                                         color = SoftTheme.MintTeal,
                                         fontSize = 16.sp
@@ -228,18 +231,39 @@ fun FetalGrowthSubScreen(viewModel: WomanCompanionViewModel) {
                                     Text("الطول التقريبي 📏", style = MaterialTheme.typography.bodySmall, color = SoftTheme.SoftGray)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "${liveStandard.lengthCm} سم",
+                                        text = "${liveAssessment.estimatedLengthCm} سم",
                                         fontWeight = FontWeight.Bold,
                                         color = SoftTheme.TextWhite,
                                         fontSize = 16.sp
                                     )
                                     Text(
-                                        text = "من الرأس إلى الكعب",
+                                        text = "عند الولادة ~${FetalStandardData.formatWeightArabic(liveAssessment.projectedBirthWeightGrams)}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = SoftTheme.SoftGray,
+                                        color = SoftTheme.SoftPink,
                                         fontSize = 10.sp
                                     )
                                 }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        // P10–P90 Normal Range Bar
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LinearProgressIndicator(
+                                progress = { liveAssessment.ratioPositionInRange },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp),
+                                color = if (liveAssessment.percentileBand.isWithinNormal) SoftTheme.MintTeal else SoftTheme.GoldFasting,
+                                trackColor = SoftTheme.DeepSlate
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("P10: ${FetalStandardData.formatWeightArabic(liveAssessment.normalMinWeightGrams)}", fontSize = 10.sp, color = SoftTheme.SoftGray)
+                                Text("المتوقع: ${FetalStandardData.formatWeightArabic(liveAssessment.expectedWeightGrams)}", fontSize = 10.sp, color = SoftTheme.TextWhite)
+                                Text("P90: ${FetalStandardData.formatWeightArabic(liveAssessment.normalMaxWeightGrams)}", fontSize = 10.sp, color = SoftTheme.SoftGray)
                             }
                         }
 
@@ -297,22 +321,29 @@ fun FetalGrowthSubScreen(viewModel: WomanCompanionViewModel) {
                     // Legend
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(modifier = Modifier.size(12.dp).background(Color(0xFFFFB6C1), CircleShape))
-                            Text("المعدل المرجعي الطبيعي", style = MaterialTheme.typography.bodySmall, color = SoftTheme.SoftGray)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(modifier = Modifier.size(10.dp).background(Color(0xFF4FD1C5).copy(alpha = 0.45f), CircleShape))
+                            Text("النطاق الطبيعي P10–P90", style = MaterialTheme.typography.bodySmall, color = SoftTheme.SoftGray, fontSize = 10.sp)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(modifier = Modifier.size(12.dp).background(Color.White, CircleShape))
-                            Text("قياسات طفلكِ الفعلية", style = MaterialTheme.typography.bodySmall, color = SoftTheme.TextWhite)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(modifier = Modifier.size(10.dp).background(Color(0xFFFFB6C1), CircleShape))
+                            Text("المتوسط", style = MaterialTheme.typography.bodySmall, color = SoftTheme.SoftGray, fontSize = 10.sp)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(modifier = Modifier.size(10.dp).background(Color.White, CircleShape))
+                            Text("سوناركِ", style = MaterialTheme.typography.bodySmall, color = SoftTheme.TextWhite, fontSize = 10.sp)
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    FetalGrowthChart(logs = activePregnancyLogs)
+                    FetalGrowthChart(
+                        logs = activePregnancyLogs,
+                        currentWeek = pregnancyProgression?.weeks
+                    )
                 }
             }
         }
@@ -321,7 +352,12 @@ fun FetalGrowthSubScreen(viewModel: WomanCompanionViewModel) {
         val latestLog = activePregnancyLogs.maxByOrNull { it.pregnancyWeek }
         if (latestLog != null) {
             item {
-                val standard = FetalStandardData.getStandardForWeek(latestLog.pregnancyWeek)
+                val assessment = FetalStandardData.assessFromWeight(
+                    week = latestLog.pregnancyWeek,
+                    actualWeightGrams = latestLog.weightGrams,
+                    actualLengthCm = latestLog.lengthCm.takeIf { it > 0.0 }
+                )
+                val matched = assessment.weightMatchedStandard
                 Card(
                     colors = CardDefaults.cardColors(containerColor = SoftTheme.CardSlate),
                     shape = RoundedCornerShape(24.dp),
@@ -334,16 +370,20 @@ fun FetalGrowthSubScreen(viewModel: WomanCompanionViewModel) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(standard.icon, fontSize = 24.sp)
+                                Text(matched.icon, fontSize = 26.sp)
                                 Column {
                                     Text(
-                                        text = "آخر تقييم: الأسبوع ${latestLog.pregnancyWeek}",
+                                        text = "آخر تقييم: الأسبوع ${latestLog.pregnancyWeek} (${assessment.percentileBand.shortLabel})",
                                         fontWeight = FontWeight.Bold,
                                         color = SoftTheme.TextWhite,
-                                        fontSize = 16.sp
+                                        fontSize = 15.sp
                                     )
                                     Text(
-                                        text = "حجم طفلكِ الآن يقارب: ${standard.fruitComparison}",
+                                        text = if (matched.week != latestLog.pregnancyWeek) {
+                                            "وزنه يعادل حجم: ${matched.fruitComparison} (الأسبوع ${matched.week})"
+                                        } else {
+                                            "حجم طفلكِ الآن يقارب: ${matched.fruitComparison}"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = SoftTheme.SoftPink
                                     )
@@ -351,14 +391,12 @@ fun FetalGrowthSubScreen(viewModel: WomanCompanionViewModel) {
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                        // Comparison Metrics
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // Weight comparison
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = SoftTheme.DeepSlate),
                                 shape = RoundedCornerShape(16.dp),
@@ -368,22 +406,21 @@ fun FetalGrowthSubScreen(viewModel: WomanCompanionViewModel) {
                                     Text("وزن الجنين ⚖️", style = MaterialTheme.typography.bodySmall, color = SoftTheme.SoftGray)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "${latestLog.weightGrams.toInt()} جم",
+                                        text = FetalStandardData.formatWeightArabic(latestLog.weightGrams),
                                         fontWeight = FontWeight.Bold,
                                         color = SoftTheme.TextWhite,
                                         fontSize = 16.sp
                                     )
-                                    val weightDiffPct = FetalStandardData.calculateWeightDeviation(latestLog.pregnancyWeek, latestLog.weightGrams)
-                                    val sign = if (weightDiffPct > 0) "+" else ""
+                                    val sign = if (assessment.deviationPercent > 0) "+" else ""
                                     Text(
-                                        text = "$sign${String.format(Locale.US, "%.1f", weightDiffPct)}% عن المعدل",
+                                        text = "$sign${String.format(Locale.US, "%.1f", assessment.deviationPercent)}% عن المتوقع (${FetalStandardData.formatWeightArabic(assessment.expectedWeightGrams)})",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (weightDiffPct in -15.0..15.0) SoftTheme.MintTeal else SoftTheme.GoldFasting
+                                        color = if (assessment.percentileBand.isWithinNormal) SoftTheme.MintTeal else SoftTheme.GoldFasting,
+                                        fontSize = 10.sp
                                     )
                                 }
                             }
 
-                            // Length comparison
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = SoftTheme.DeepSlate),
                                 shape = RoundedCornerShape(16.dp),
@@ -393,61 +430,54 @@ fun FetalGrowthSubScreen(viewModel: WomanCompanionViewModel) {
                                     Text("طول الجنين 📏", style = MaterialTheme.typography.bodySmall, color = SoftTheme.SoftGray)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "${latestLog.lengthCm} سم",
+                                        text = "${assessment.estimatedLengthCm} سم",
                                         fontWeight = FontWeight.Bold,
                                         color = SoftTheme.TextWhite,
                                         fontSize = 16.sp
                                     )
-                                    val lengthDiffPct = FetalStandardData.calculateLengthDeviation(latestLog.pregnancyWeek, latestLog.lengthCm)
+                                    val lengthDiffPct = FetalStandardData.calculateLengthDeviation(latestLog.pregnancyWeek, assessment.estimatedLengthCm)
                                     val sign = if (lengthDiffPct > 0) "+" else ""
                                     Text(
                                         text = "$sign${String.format(Locale.US, "%.1f", lengthDiffPct)}% عن المعدل",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (lengthDiffPct in -15.0..15.0) SoftTheme.MintTeal else SoftTheme.GoldFasting
+                                        color = if (lengthDiffPct in -15.0..15.0) SoftTheme.MintTeal else SoftTheme.GoldFasting,
+                                        fontSize = 10.sp
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                        // Fruit Comparison Card
                         Card(
                             colors = CardDefaults.cardColors(containerColor = SoftTheme.DeepSlate.copy(alpha = 0.7f)),
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(standard.icon, fontSize = 20.sp)
-                                    Text(
-                                        text = "المقارنة اللطيفة: كبر حجم ${standard.fruitComparison}",
-                                        fontWeight = FontWeight.Bold,
-                                        color = SoftTheme.TextWhite,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = standard.description,
+                                    text = "${matched.icon} تشبيه الحجم من الوزن: ${matched.fruitComparison}",
+                                    fontWeight = FontWeight.Bold,
+                                    color = SoftTheme.TextWhite,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    text = "توقّع وزن الولادة عند الأسبوع 40: ~${FetalStandardData.formatWeightArabic(assessment.projectedBirthWeightGrams)}",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SoftTheme.MintTeal,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    text = matched.description,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = SoftTheme.SoftGray
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-                        val weightDiffPct = FetalStandardData.calculateWeightDeviation(latestLog.pregnancyWeek, latestLog.weightGrams)
-                        val diagnosisText = when {
-                            weightDiffPct in -15.0..15.0 -> "نمو طفلكِ في النطاق الذهبي الممتاز والمثالي! 🌟 الاستمرار في التغذية المتوازنة رائع جداً ويمنح جنينك القوة والصحة."
-                            weightDiffPct < -15.0 -> "وزن طفلكِ أقل قليلاً من المعدل المتوسط. لا تقلقي يا غالية، قد يكون القياس بالسونار تقريبياً، لكن ننصحكِ بمناقشة طبيبتكِ في تحسين التغذية وزيادة الأطعمة الغنية بالبروتينات والحديد مثل اللحوم الحمراء والبيض والمكسرات!"
-                            else -> "طفلكِ ما شاء الله ينمو بهمة ونشاط وحجم فوق المتوسط! استشيري طبيبتكِ للتأكد من توازن مستويات السكر والتغذية اللطيفة السليمة لسهولة ولادتكِ."
-                        }
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = diagnosisText,
+                            text = assessment.percentileBand.adviceArabic,
                             style = MaterialTheme.typography.bodySmall,
                             color = SoftTheme.TextWhite,
                             lineHeight = 18.sp

@@ -1,195 +1,370 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_background"
-    android:orientation="vertical"
-    android:padding="12dp">
+    android:layoutDirection="rtl">
 
-    <!-- Header: Title & Jouri Greeting -->
+    <!-- Translucent adjustable backdrop layer -->
+    <ImageView
+        android:id="@+id/widget_backdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_background" />
+
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/widget_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="🌸 رفيقة المرأة الذكية"
-            android:textColor="#3D3A45"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widget_date"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="اليوم"
-            android:textColor="#8E8895"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <!-- Pregnancy / Cycle Status Card -->
-    <LinearLayout
-        android:id="@+id/card_status"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/widget_card_bg"
+        android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="8dp">
+        android:padding="12dp">
 
-        <TextView
-            android:id="@+id/widget_status_title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="🤰 الأسبوع 24 من الحمل (الشهر السادس)"
-            android:textColor="#E85D88"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widget_status_sub"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="حجم الجنين يقارب حبة ذرة صفراء 🌽"
-            android:textColor="#5E5966"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <!-- Next Medication & Water row -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:orientation="horizontal">
-
-        <!-- Next Medication Card -->
+        <!-- Header -->
         <LinearLayout
-            android:id="@+id/card_medication"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_card_bg"
-            android:orientation="vertical"
-            android:padding="8dp">
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/widget_title"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:text="💊 الدواء القادم:"
-                android:textColor="#8E8895"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_next_med"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="فيتامينات الحديد"
-                android:textColor="#3D3A45"
-                android:textSize="12sp"
+                android:text="🌸 جوري • رفيقتكِ"
+                android:textColor="@color/widget_text_primary"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/widget_next_med_time"
+                android:id="@+id/widget_date"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="02:00 م"
-                android:textColor="#E85D88"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Water Tracking Card -->
+        <!-- Status Card (Pregnancy / Cycle) -->
         <LinearLayout
-            android:id="@+id/card_water"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="4dp"
-            android:layout_weight="1"
+            android:id="@+id/card_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
             android:background="@drawable/widget_card_bg"
             android:orientation="vertical"
-            android:padding="8dp">
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="7dp">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/widget_status_title"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="💧 شرب الماء اليوم:"
-                android:textColor="#8E8895"
-                android:textSize="10sp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="جاري التحديث..."
+                android:textColor="@color/widget_accent_primary"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/widget_water_amount"
-                android:layout_width="wrap_content"
+                android:id="@+id/widget_status_sub"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="1500 / 2500 مل"
-                android:textColor="#2A9D8F"
-                android:textSize="12sp"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/widget_text_secondary"
+                android:textSize="11sp" />
+
+            <ProgressBar
+                android:id="@+id/widget_status_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="5dp"
+                android:layout_marginTop="5dp"
+                android:max="100"
+                android:progress="0"
+                android:progressDrawable="@drawable/widget_progress_trimester"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Jouri Warm Personal Voice Message Bubble -->
+        <TextView
+            android:id="@+id/widget_context_strip"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:background="@drawable/widget_context_bg"
+            android:ellipsize="end"
+            android:lineSpacingExtra="1dp"
+            android:maxLines="2"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="5dp"
+            android:textColor="@color/widget_accent_primary"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <!-- Metrics Row: Medication + Water -->
+        <LinearLayout
+            android:id="@+id/metrics_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <!-- Medication Card -->
+            <LinearLayout
+                android:id="@+id/card_medication"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_card_bg"
+                android:orientation="vertical"
+                android:padding="8dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="💊 الدواء القادم"
+                        android:textColor="@color/widget_text_secondary"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_med_progress"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/widget_accent_done"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/widget_next_med"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="—"
+                    android:textColor="@color/widget_text_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_next_med_time"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/widget_accent_primary"
+                    android:textSize="10sp" />
+
+                <Button
+                    android:id="@+id/btn_med_done"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="4dp"
+                    android:background="@drawable/widget_button_done_bg"
+                    android:text="تم ✓"
+                    android:textColor="@color/widget_on_accent"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- Water Card -->
+            <LinearLayout
+                android:id="@+id/card_water"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_card_bg"
+                android:orientation="vertical"
+                android:padding="8dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="💧 الماء اليوم"
+                        android:textColor="@color/widget_text_secondary"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_water_flex_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="مرن"
+                        android:textColor="@color/widget_accent_water"
+                        android:textSize="9sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/widget_water_amount"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="—"
+                    android:textColor="@color/widget_accent_water"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <ProgressBar
+                    android:id="@+id/widget_water_progress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="6dp"
+                    android:layout_marginTop="4dp"
+                    android:max="100"
+                    android:progress="0"
+                    android:progressDrawable="@drawable/widget_progress_water" />
+
+                <TextView
+                    android:id="@+id/widget_water_cups"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/widget_text_secondary"
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:id="@+id/widget_steps_line"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/widget_text_secondary"
+                    android:textSize="10sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Quick Mood / Symptom Chips Row (shown on taller sizes or WATER/SMART mode) -->
+        <LinearLayout
+            android:id="@+id/mood_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/btn_mood_fatigue"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="2dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_button_undo_bg"
+                android:text="😴 تعب"
+                android:textColor="@color/widget_text_primary"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btn_mood_nausea"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginHorizontal="2dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_button_undo_bg"
+                android:text="🤢 غثيان"
+                android:textColor="@color/widget_text_primary"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btn_mood_headache"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="2dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_button_undo_bg"
+                android:text="🤕 صداع"
+                android:textColor="@color/widget_text_primary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Bottom Action Bar (48dp touch targets) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_quick_water"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1.25"
+                android:background="@drawable/widget_button_water_bg"
+                android:text="💧 +250"
+                android:textColor="@color/widget_on_accent"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/widget_water_cups"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="6 كؤوس مكتملة 🥛"
-                android:textColor="#5E5966"
-                android:textSize="10sp" />
+            <Button
+                android:id="@+id/btn_undo_water"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginHorizontal="2dp"
+                android:layout_weight="0.85"
+                android:background="@drawable/widget_button_undo_bg"
+                android:text="−250"
+                android:textColor="@color/widget_text_primary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_quick_voice"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginHorizontal="2dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_button_voice_bg"
+                android:text="🎤 صوت"
+                android:textColor="@color/widget_on_accent"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_open_app"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="3dp"
+                android:layout_weight="0.85"
+                android:background="@drawable/widget_button_bg"
+                android:text="فتح"
+                android:textColor="@color/widget_on_accent"
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
-
-    <!-- Quick Action Buttons -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/btn_quick_water"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_marginEnd="3dp"
-            android:layout_weight="1.15"
-            android:background="@drawable/widget_button_water_bg"
-            android:text="💧 +ماء"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/btn_quick_voice"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_marginHorizontal="3dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_button_voice_bg"
-            android:text="🎤 صوت"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/btn_open_app"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_marginStart="3dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_button_bg"
-            android:text="📱 فتح"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-</LinearLayout>
+</FrameLayout>

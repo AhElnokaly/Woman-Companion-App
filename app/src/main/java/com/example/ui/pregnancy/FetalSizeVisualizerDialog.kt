@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.ui.FetalStandardData
 import com.example.ui.SoftTheme
+import java.util.Locale
 
 enum class ComparisonCategory(val label: String, val icon: String) {
     FRUITS("فواكه وخضار", "🍇"),
@@ -38,8 +39,8 @@ data class FetalComparisonItem(
 )
 
 /**
- * نافذة تفاعلية تتيح للأم مقارنة حجم الجنين بعدة تصنيفات ممتعة (فواكه، أكلات مصرية، ألعاب لطيفة)
- * بتصميم متناسق مع SoftTheme وربط ذكي مع القياسات الطبية الفعلية أو المرجعية.
+ * نافذة تفاعلية محسّنة تقارن حجم الجنين بناءً على وزنه الفعلي (إن وُجد) أو المعيار المرجعي للأسبوع،
+ * مع عرض موقع الوزن داخل النطاق الطبيعي (P10–P90)، تشبيه الفاكهة المطابق للوزن، وتوقّع وزن الولادة.
  */
 @Composable
 fun FetalSizeVisualizerDialog(
@@ -52,31 +53,64 @@ fun FetalSizeVisualizerDialog(
 ) {
     var selectedCategory by remember { mutableStateOf(ComparisonCategory.FRUITS) }
 
-    val comparisonData = remember(weekNumber, babySizeFruit) {
+    val standard = remember(weekNumber) { FetalStandardData.getStandardForWeek(weekNumber) }
+    val parsedWeightGrams = remember(babyWeightGrams) {
+        val digits = babyWeightGrams.replace(",", ".").filter { it.isDigit() || it == '.' }.toDoubleOrNull()
+        when {
+            digits == null || digits <= 0.0 -> null
+            babyWeightGrams.contains("كج") -> digits * 1000.0
+            else -> digits
+        }
+    }
+    val effectiveWeight = parsedWeightGrams ?: standard.weightGrams
+    val assessment = remember(weekNumber, effectiveWeight) {
+        FetalStandardData.assessFromWeight(weekNumber, effectiveWeight)
+    }
+    val displayFruit = if (isRealUltrasoundData && parsedWeightGrams != null) {
+        assessment.weightMatchedStandard.fruitComparison
+    } else {
+        babySizeFruit.ifBlank { standard.fruitComparison }
+    }
+    val displayIcon = if (isRealUltrasoundData && parsedWeightGrams != null) {
+        assessment.weightMatchedStandard.icon
+    } else {
+        standard.icon
+    }
+    val displayWeekForComparison = if (isRealUltrasoundData && parsedWeightGrams != null) {
+        assessment.equivalentWeekFromWeight
+    } else {
+        weekNumber
+    }
+
+    val comparisonData = remember(weekNumber, displayWeekForComparison, displayFruit, displayIcon, isRealUltrasoundData) {
         mapOf(
             ComparisonCategory.FRUITS to FetalComparisonItem(
                 category = ComparisonCategory.FRUITS,
-                title = babySizeFruit.ifBlank { "حبة رمان يانعة" },
-                icon = "🍎",
-                description = "الجنين في الأسبوع $weekNumber يضاهي تقريباً حجم $babySizeFruit اللذيذة والغنية بالفوائد والبركة!"
+                title = displayFruit,
+                icon = displayIcon,
+                description = if (isRealUltrasoundData && parsedWeightGrams != null && displayWeekForComparison != weekNumber) {
+                    "ما شاء الله! بناءً على الوزن الفعلي المسجل، حجم جنينكِ الآن يقارب $displayFruit (حجم الأسبوع $displayWeekForComparison تقريباً)!"
+                } else {
+                    "ما شاء الله! الجنين في الأسبوع $weekNumber يقارب حجم $displayFruit اللذيذة والغنية بالفوائد والبركة!"
+                }
             ),
             ComparisonCategory.EGYPTIAN to FetalComparisonItem(
                 category = ComparisonCategory.EGYPTIAN,
-                title = when (weekNumber) {
+                title = when (displayWeekForComparison) {
                     in 1..8 -> "حبة حمص مصري 🧆"
                     in 9..13 -> "ليمونة أضاليا معصفرة 🍋"
                     in 14..18 -> "مانجو عويس سكرية 🥭"
                     in 19..23 -> "كوز ذرة مشوي 🌽"
-                    in 24..28 -> "حبة باذنجان رومي كبير 🍆"
-                    in 29..34 -> "حبة شمام إسماعيلاوي حلو 🍈"
+                    in 24..28 -> "باذنجان رومي كبير 🍆"
+                    in 29..34 -> "شمام إسماعيلاوي حلو 🍈"
                     else -> "بطيخة صيفي بلدي حمرا 🍉"
                 },
                 icon = "🇪🇬",
-                description = "بتشبيه بلدي مصري أصيل ومبهج، طفلكِ الآن تقريباً في حجم هذه الأكلة الطيبة المحببة!"
+                description = "بتشبيه بلدي مصري أصيل ومبهج، طفلكِ الآن تقريباً في حجم هذه الأكلة الطيبة!"
             ),
             ComparisonCategory.SWEET_THINGS to FetalComparisonItem(
                 category = ComparisonCategory.SWEET_THINGS,
-                title = when (weekNumber) {
+                title = when (displayWeekForComparison) {
                     in 1..12 -> "لعبة دبدوب صغيرة 🧸"
                     in 13..24 -> "كتاب قصص أطفال ملون 📖"
                     in 25..32 -> "أرنوب ناعم محشو 🐰"
@@ -89,11 +123,8 @@ fun FetalSizeVisualizerDialog(
     }
 
     val currentItem = comparisonData[selectedCategory] ?: comparisonData.values.first()
-
-    // Retrieve standard data if user hasn't provided custom measurements
-    val standard = remember(weekNumber) { FetalStandardData.getStandardForWeek(weekNumber) }
-    val displayWeight = if (babyWeightGrams.isNotBlank()) babyWeightGrams else "~${standard.weightGrams.toInt()} جم"
-    val displayLength = if (babyLengthCm.isNotBlank()) babyLengthCm else "~${standard.lengthCm} سم"
+    val displayWeight = if (babyWeightGrams.isNotBlank()) babyWeightGrams else FetalStandardData.formatWeightArabic(standard.weightGrams)
+    val displayLength = if (babyLengthCm.isNotBlank()) babyLengthCm else "${assessment.estimatedLengthCm} سم"
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -107,7 +138,7 @@ fun FetalSizeVisualizerDialog(
             Column(
                 modifier = Modifier.padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Header
                 Row(
@@ -126,7 +157,7 @@ fun FetalSizeVisualizerDialog(
                                 .background(SoftTheme.MintAccent),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("🔬", fontSize = 18.sp)
+                            Text(displayIcon, fontSize = 18.sp)
                         }
                         Column {
                             Text(
@@ -136,17 +167,14 @@ fun FetalSizeVisualizerDialog(
                                 color = SoftTheme.TextPrimary
                             )
                             Text(
-                                text = "الأسبوع $weekNumber من الحمل",
+                                text = "الأسبوع $weekNumber • ${assessment.percentileBand.shortLabel}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = SoftTheme.EmeraldPrimary,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.size(32.dp)
-                    ) {
+                    IconButton(onClick = onDismiss) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "إغلاق",
@@ -160,7 +188,7 @@ fun FetalSizeVisualizerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ComparisonCategory.values().forEach { cat ->
+                    ComparisonCategory.entries.forEach { cat ->
                         val isSelected = selectedCategory == cat
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -171,18 +199,19 @@ fun FetalSizeVisualizerDialog(
                             ),
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .clickable { selectedCategory = cat }
                         ) {
                             Row(
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(cat.icon, fontSize = 13.sp)
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(cat.icon, fontSize = 12.sp)
+                                Spacer(modifier = Modifier.width(3.dp))
                                 Text(
                                     text = cat.label,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) SoftTheme.TextWhite else SoftTheme.TextPrimary
                                 )
@@ -191,7 +220,7 @@ fun FetalSizeVisualizerDialog(
                     }
                 }
 
-                // Visual Representation Center Card
+                // Visual Center Card
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = SoftTheme.CanvasBg),
@@ -201,17 +230,17 @@ fun FetalSizeVisualizerDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
+                            .padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(76.dp)
+                                .size(72.dp)
                                 .background(SoftTheme.MintAccent, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(currentItem.icon, fontSize = 40.sp)
+                            Text(currentItem.icon, fontSize = 38.sp)
                         }
 
                         Text(
@@ -224,94 +253,101 @@ fun FetalSizeVisualizerDialog(
 
                         Text(
                             text = currentItem.description,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = SoftTheme.TextSecondaryMuted,
                             textAlign = TextAlign.Center,
-                            lineHeight = 20.sp
+                            lineHeight = 19.sp
                         )
                     }
                 }
 
-                // Measurements Stats Row
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (isRealUltrasoundData) {
-                        Text(
-                            text = "قياسات آخر سونار مسجل 🩺",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SoftTheme.EmeraldPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        )
-                    } else {
-                        Text(
-                            text = "القياسات المرجعية الطبية لهذا الأسبوع 📐",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SoftTheme.TextSecondaryMuted,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                // Expected vs Actual Weight P10-P90 Comparison Bar
+                if (parsedWeightGrams != null) {
+                    val sign = if (assessment.deviationPercent > 0) "+" else ""
+                    val devStr = "$sign${String.format(Locale.US, "%.1f", assessment.deviationPercent)}%"
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SoftTheme.CanvasBg, RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Length
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
-                            color = SoftTheme.CanvasBg,
-                            border = BorderStroke(1.dp, SoftTheme.CardBorder)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Straighten,
-                                    contentDescription = null,
-                                    tint = SoftTheme.EmeraldPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Column {
-                                    Text("الطول", color = SoftTheme.TextSecondaryMuted, fontSize = 10.sp)
-                                    Text(
-                                        text = displayLength,
-                                        color = SoftTheme.TextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
-                                }
+                            Text(
+                                text = "مقارنة بالمتوقع (${FetalStandardData.formatWeightArabic(assessment.expectedWeightGrams)})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SoftTheme.TextPrimary
+                            )
+                            Text(
+                                text = devStr,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (assessment.percentileBand.isWithinNormal) SoftTheme.EmeraldPrimary else SoftTheme.WarmCoral
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { assessment.ratioPositionInRange },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(6.dp)),
+                            color = if (assessment.percentileBand.isWithinNormal) SoftTheme.EmeraldPrimary else SoftTheme.WarmCoral,
+                            trackColor = SoftTheme.CardBorder
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("P10: ${FetalStandardData.formatWeightArabic(assessment.normalMinWeightGrams)}", fontSize = 10.sp, color = SoftTheme.TextSecondaryMuted)
+                            Text("عند الولادة ~${FetalStandardData.formatWeightArabic(assessment.projectedBirthWeightGrams)}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SoftTheme.EmeraldPrimary)
+                            Text("P90: ${FetalStandardData.formatWeightArabic(assessment.normalMaxWeightGrams)}", fontSize = 10.sp, color = SoftTheme.TextSecondaryMuted)
+                        }
+                    }
+                }
+
+                // Measurements Stats Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = SoftTheme.CanvasBg,
+                        border = BorderStroke(1.dp, SoftTheme.CardBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Straighten, contentDescription = null, tint = SoftTheme.EmeraldPrimary, modifier = Modifier.size(20.dp))
+                            Column {
+                                Text("الطول", color = SoftTheme.TextSecondaryMuted, fontSize = 10.sp)
+                                Text(displayLength, color = SoftTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                         }
+                    }
 
-                        // Weight
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
-                            color = SoftTheme.CanvasBg,
-                            border = BorderStroke(1.dp, SoftTheme.CardBorder)
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = SoftTheme.CanvasBg,
+                        border = BorderStroke(1.dp, SoftTheme.CardBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Scale,
-                                    contentDescription = null,
-                                    tint = SoftTheme.EmeraldPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Column {
-                                    Text("الوزن", color = SoftTheme.TextSecondaryMuted, fontSize = 10.sp)
-                                    Text(
-                                        text = displayWeight,
-                                        color = SoftTheme.TextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
-                                }
+                            Icon(Icons.Default.Scale, contentDescription = null, tint = SoftTheme.EmeraldPrimary, modifier = Modifier.size(20.dp))
+                            Column {
+                                Text(if (isRealUltrasoundData) "وزن السونار" else "الوزن التقديري", color = SoftTheme.TextSecondaryMuted, fontSize = 10.sp)
+                                Text(displayWeight, color = SoftTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                         }
                     }
@@ -319,18 +355,15 @@ fun FetalSizeVisualizerDialog(
 
                 Button(
                     onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = SoftTheme.EmeraldPrimary),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(
-                        text = "ما شاء الله، سبحان الخالق 🌸",
-                        fontWeight = FontWeight.Bold,
-                        color = SoftTheme.TextWhite
-                    )
+                    Text("ما شاء الله، سبحان الخالق 🌸", fontWeight = FontWeight.Bold, color = SoftTheme.TextWhite)
                 }
             }
         }
     }
 }
-

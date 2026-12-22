@@ -128,8 +128,14 @@ fun PregnancyBabyInfoDisplayCard(
             // --- 2. Fetal Measurements Section (Weight & Length) ---
             if (hasFetalLog) {
                 val log = latestFetalLog!!
-                val std = FetalStandardData.getStandardForWeek(log.pregnancyWeek)
-                val isWeightNormal = log.weightGrams >= std.weightGrams * 0.8 && log.weightGrams <= std.weightGrams * 1.25
+                val assessment = if (log.weightGrams > 0) {
+                    FetalStandardData.assessFromWeight(
+                        week = log.pregnancyWeek,
+                        actualWeightGrams = log.weightGrams,
+                        actualLengthCm = log.lengthCm.takeIf { it > 0 }
+                    )
+                } else null
+                val isWeightNormal = assessment?.percentileBand?.isWithinNormal ?: true
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
@@ -138,17 +144,17 @@ fun PregnancyBabyInfoDisplayCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "آخر قياسات سونار (الأسبوع ${log.pregnancyWeek})",
+                            text = "آخر سونار (الأسبوع ${log.pregnancyWeek})${assessment?.let { " • ${it.weightMatchedStandard.icon} ${it.weightMatchedStandard.fruitComparison}" } ?: ""}",
                             style = MaterialTheme.typography.bodySmall,
                             color = SoftTheme.TextSecondaryMuted,
-                            fontSize = 11.sp
+                            fontSize = 10.sp
                         )
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = if (isWeightNormal) SoftTheme.MintAccent else SoftTheme.WarmCoral.copy(alpha = 0.15f)
                         ) {
                             Text(
-                                text = if (isWeightNormal) "نمو طبيعي ممتاز 🌸" else "متابعة مع الطبيبة 🩺",
+                                text = assessment?.percentileBand?.shortLabel ?: "نمو طبيعي 🌸",
                                 color = if (isWeightNormal) SoftTheme.EmeraldPrimary else SoftTheme.WarmCoral,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -177,11 +183,18 @@ fun PregnancyBabyInfoDisplayCard(
                                 Column {
                                     Text("وزن الجنين", fontSize = 10.sp, color = SoftTheme.TextSecondaryMuted)
                                     Text(
-                                        text = if (log.weightGrams > 0) "${log.weightGrams.toInt()} جم" else "غير مسجل",
+                                        text = if (log.weightGrams > 0) FetalStandardData.formatWeightArabic(log.weightGrams) else "غير مسجل",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = SoftTheme.TextPrimary
                                     )
+                                    if (assessment != null) {
+                                        Text(
+                                            text = "متوقع: ${FetalStandardData.formatWeightArabic(assessment.expectedWeightGrams)}",
+                                            fontSize = 9.sp,
+                                            color = SoftTheme.TextSecondaryMuted
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#1A1622</color>
+    <color name="widget_card_surface">#252030</color>
+    <color name="widget_border">#3C334A</color>
+    <color name="widget_card_border">#332B40</color>
+    <color name="widget_text_primary">#F4F0F8</color>
+    <color name="widget_text_secondary">#B8AEC6</color>
+    <color name="widget_accent_primary">#FF85AC</color>
+    <color name="widget_accent_primary_soft">#3B2330</color>
+    <color name="widget_accent_water">#4FD1C5</color>
+    <color name="widget_accent_water_soft">#1E3938</color>
+    <color name="widget_accent_voice">#9B87FF</color>
+    <color name="widget_accent_done">#4AC28B</color>
+    <color name="widget_accent_undo">#4A4256</color>
+    <color name="widget_progress_track">#383046</color>
+    <color name="widget_chip_surface">#30283D</color>
+    <color name="widget_on_accent">#1A1622</color>
+</resources>

@@ -14,4 +14,7 @@
     <string name="appointment_reminder_title">تذكير بموعد الطبيب 🩺</string>
     <string name="step_counter_channel_name">عداد الخطوات</string>
     <string name="step_counter_channel_desc">مراقبة وتسجيل عدد الخطوات اليومية تلقائياً</string>
+    <string name="widget_main_label">جوري • اللوحة الذكية</string>
+    <string name="widget_pill_label">جوري • شريط سريع</string>
+    <string name="widget_configure_title">تخصيص ويدجيت جوري</string>
 </resources>
