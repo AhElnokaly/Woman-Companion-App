@@ -85,9 +85,17 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.example.widget.ACTION_QUICK_ADD_WATER" />
+                <action android:name="com.example.widget.ACTION_QUICK_ADD_BOTTLE" />
                 <action android:name="com.example.widget.ACTION_UNDO_WATER" />
                 <action android:name="com.example.widget.ACTION_MARK_MED_TAKEN" />
+                <action android:name="com.example.widget.ACTION_SNOOZE_MED" />
                 <action android:name="com.example.widget.ACTION_QUICK_LOG_SYMPTOM" />
+                <action android:name="com.example.widget.ACTION_QUICK_LOG_KICK" />
+                <action android:name="com.example.widget.ACTION_QUICK_LOG_BABY_FEED" />
+                <action android:name="com.example.widget.ACTION_QUICK_LOG_BABY_DIAPER" />
+                <action android:name="com.example.widget.ACTION_CYCLE_JOURI_MESSAGE" />
+                <action android:name="com.example.widget.ACTION_TOGGLE_WIDGET_THEME" />
+                <action android:name="com.example.widget.ACTION_TOGGLE_PRIVACY" />
                 <action android:name="com.example.widget.ACTION_UPDATE_WIDGETS" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />

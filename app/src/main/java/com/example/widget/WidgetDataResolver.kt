@@ -1,9 +1,14 @@
 package com.example.widget
 
 import com.example.data.Appointment
+import com.example.data.BabyCareEngine
+import com.example.data.BabyDailyCareLog
+import com.example.data.BabyProfileEntity
+import com.example.data.BabyVaccinationRecord
 import com.example.data.BloodPressureLog
 import com.example.data.DailyPriorityEngine
 import com.example.data.FetalGrowthLog
+import com.example.data.FetalKickSession
 import com.example.data.MedicationAdherenceLog
 import com.example.data.MedicationLog
 import com.example.data.MorningPulseEngine
@@ -44,6 +49,20 @@ data class WidgetContextHighlight(
     val targetSubScreen: String? = null
 )
 
+data class BabyWidgetSummary(
+    val babyId: Int,
+    val babyName: String,
+    val ageLabel: String,
+    val todayFeedsCount: Int,
+    val todayDiapersCount: Int,
+    val lastFeedLabel: String,
+    val lastDiaperLabel: String,
+    val nextVaccineTitle: String?,
+    val nextVaccineDaysLabel: String?,
+    val lastFeedSide: String? = null,
+    val suggestedNextSide: String? = null
+)
+
 data class WidgetSnapshot(
     val dateLabel: String,
     val isPregnant: Boolean,
@@ -66,7 +85,17 @@ data class WidgetSnapshot(
     val contextHighlight: WidgetContextHighlight,
     val jouriVoiceMessage: String,
     val fetalAssessment: FetalSizeAssessment?,
-    val todayQuickSymptom: String?
+    val todayQuickSymptom: String?,
+    val todaySymptomsSet: Set<String> = emptySet(),
+    val todayKickCount: Int = 0,
+    val pregnancyWeeks: Int = 0,
+    val appIsDarkMode: Boolean = true,
+    val babySummary: BabyWidgetSummary? = null,
+    val waterStreakDays: Int = 0,
+    val medStreakDays: Int = 0,
+    val jouriBadge: String = "🌸 رسالة جوري",
+    val jouriEncouragement: String = "",
+    val jouriReminders: List<String> = emptyList()
 )
 
 object WidgetDataResolver {
@@ -95,9 +124,15 @@ object WidgetDataResolver {
         nutritionLogs: List<NutritionLog>,
         appointments: List<Appointment>,
         fetalGrowthLogs: List<FetalGrowthLog> = emptyList(),
+        fetalKickSessions: List<FetalKickSession> = emptyList(),
+        activeBaby: BabyProfileEntity? = null,
+        babyDailyCareLogs: List<BabyDailyCareLog> = emptyList(),
+        babyVaccinations: List<BabyVaccinationRecord> = emptyList(),
         baseDailyStepTarget: Int = 6000,
         weatherExtraWaterMl: Int = 0,
         showBabyNickname: Boolean = true,
+        appIsDarkMode: Boolean = true,
+        messageOffset: Int = 0,
         nowMillis: Long = System.currentTimeMillis()
     ): WidgetSnapshot {
         val arLocale = Locale.forLanguageTag("ar")
@@ -149,6 +184,17 @@ object WidgetDataResolver {
             }
         } else null
 
+        val babySummary: BabyWidgetSummary? = activeBaby?.let { baby ->
+            buildBabySummary(
+                baby = baby,
+                careLogs = babyDailyCareLogs,
+                vaccinations = babyVaccinations,
+                todayStart = todayStart,
+                todayEnd = todayEnd,
+                nowMillis = nowMillis
+            )
+        }
+
         val statusBadgeEmoji: String
         val statusTitle: String
         val statusSubtitle: String
@@ -172,6 +218,20 @@ object WidgetDataResolver {
             statusCompactLabel = "${progression.weeks}$daysPart • ${progression.remainingDays}ي"
             statusProgressPercent = ((progression.weeks * 7 + progression.daysIntoWeek) * 100 / 280).coerceIn(0, 100)
             showStatusProgress = true
+        } else if (babySummary != null) {
+            statusBadgeEmoji = "👶"
+            statusTitle = "👶 ${babySummary.babyName} • ${babySummary.ageLabel}"
+            val vacPart = if (babySummary.nextVaccineTitle != null && babySummary.nextVaccineDaysLabel != null) {
+                "💉 ${babySummary.nextVaccineDaysLabel}"
+            } else null
+            statusSubtitle = listOfNotNull(
+                "🍼 ${babySummary.lastFeedLabel}",
+                "🧷 ${babySummary.lastDiaperLabel}",
+                vacPart
+            ).joinToString(" • ")
+            statusCompactLabel = "${babySummary.babyName} • ${babySummary.ageLabel}"
+            statusProgressPercent = 0
+            showStatusProgress = false
         } else if (periodLogs.isNotEmpty()) {
             val stats = WomanCompanionCalculators.getCycleStats(periodLogs)
             val phase = WomanCompanionCalculators.getCurrentCyclePhase(periodLogs, nowMillis)
@@ -268,6 +328,11 @@ object WidgetDataResolver {
             nowMillis = nowMillis
         )
 
+        val todayKickCount = fetalKickSessions
+            .filter { it.startTime in todayStart until todayEnd }
+            .sumOf { it.kickCount }
+            .coerceAtLeast(0)
+
         val (jouriVoiceMessage, jouriTargetTab, jouriTargetSub) = buildJouriVoiceMessage(
             motherName = motherCallName,
             babyNickname = babyNickname,
@@ -278,8 +343,11 @@ object WidgetDataResolver {
             completedMedsToday = completedMedsToday,
             totalScheduledMedsToday = totalScheduledMedsToday,
             waterProgressPercent = waterProgressPercent,
+            todayKickCount = todayKickCount,
+            babySummary = if (!isPregnant) babySummary else null,
             periodLogs = periodLogs,
             rawHighlight = rawHighlight,
+            messageOffset = messageOffset,
             nowMillis = nowMillis
         )
 
@@ -290,11 +358,69 @@ object WidgetDataResolver {
         )
 
         // 5. Today's Latest Quick Symptom / Mood
-        val todayQuickSymptom = symptomLogs
-            .filter { it.date in todayStart until todayEnd }
+        val todaySymptomsLogs = symptomLogs.filter { it.date in todayStart until todayEnd }
+        val todayQuickSymptom = todaySymptomsLogs
             .maxByOrNull { it.date }
             ?.symptom
             ?.takeIf { it.isNotBlank() }
+        val todaySymptomsSet = todaySymptomsLogs.map { it.symptom }.filter { it.isNotBlank() }.toSet()
+
+        val waterStreakDays = calculateWaterStreak(waterLogs, waterTargetMl, nowMillis)
+        val medStreakDays = calculateMedStreak(scheduledMeds, adherenceLogs, nowMillis)
+        val jouriReminders = collectLiveReminders(
+            appointments = appointments,
+            nextMedication = nextMedication,
+            waterProgressPercent = waterProgressPercent,
+            todayWaterMl = todayWaterMl,
+            waterTargetMl = waterTargetMl,
+            isPregnant = isPregnant,
+            progressionWeeks = progression?.weeks ?: 0,
+            todayKickCount = todayKickCount,
+            babySummary = if (!isPregnant) babySummary else null,
+            nowMillis = nowMillis
+        )
+        val jouriEncouragement = pickEncouragingMessage(
+            motherName = motherCallName,
+            isPregnant = isPregnant,
+            hasBaby = !isPregnant && babySummary != null,
+            waterProgressPercent = waterProgressPercent,
+            waterStreakDays = waterStreakDays,
+            medStreakDays = medStreakDays,
+            messageOffset = messageOffset,
+            nowMillis = nowMillis
+        )
+        val hasUrgentReminder = jouriReminders.isNotEmpty() && (
+            jouriVoiceMessage.contains("فات موعد") ||
+                jouriVoiceMessage.contains("حان وقت") ||
+                jouriVoiceMessage.contains("قرب موعد") ||
+                jouriVoiceMessage.contains("موعد «") ||
+                jouriVoiceMessage.contains("متنسّيش") ||
+                jouriVoiceMessage.contains("فكّرتكِ") ||
+                jouriVoiceMessage.contains("التطعيم القادم") ||
+                jouriVoiceMessage.contains("لا تنسي شرب الماء")
+            )
+        val jouriBadge = when {
+            hasUrgentReminder -> "⏰ تذكير جوري"
+            jouriVoiceMessage.contains("ما شاء الله") -> "🤍 ما شاء الله"
+            jouriVoiceMessage.contains("برافو") -> "🌟 تشجيع جوري"
+            else -> "🌸 كلمة مشجعة"
+        }
+
+        // Preserve exact existing contract on buildJouriVoiceMessage while letting higher offsets (4..7) rotate reminders & encouragement
+        val finalVoiceMessage = if (messageOffset >= 4) {
+            val pool = jouriReminders.map { "جوري: يا $motherCallName، $it" } +
+                listOf("جوري: $jouriEncouragement")
+            pool[(messageOffset - 4) % pool.size]
+        } else {
+            jouriVoiceMessage
+        }
+
+        val resolvedBadge = if (messageOffset >= 4) {
+            val isFromReminders = (messageOffset - 4) % (jouriReminders.size + 1) < jouriReminders.size
+            if (isFromReminders) "⏰ تذكير جوري" else "🤍 كلمة مشجعة"
+        } else {
+            jouriBadge
+        }
 
         return WidgetSnapshot(
             dateLabel = dateLabel,
@@ -316,9 +442,237 @@ object WidgetDataResolver {
             stepTarget = stepTarget,
             isFlexibleTargetActive = isFlexibleTargetActive,
             contextHighlight = finalHighlight,
-            jouriVoiceMessage = jouriVoiceMessage,
+            jouriVoiceMessage = finalVoiceMessage,
             fetalAssessment = fetalAssessment,
-            todayQuickSymptom = todayQuickSymptom
+            todayQuickSymptom = todayQuickSymptom,
+            todaySymptomsSet = todaySymptomsSet,
+            todayKickCount = todayKickCount,
+            pregnancyWeeks = progression?.weeks ?: 0,
+            appIsDarkMode = appIsDarkMode,
+            babySummary = babySummary,
+            waterStreakDays = waterStreakDays,
+            medStreakDays = medStreakDays,
+            jouriBadge = resolvedBadge,
+            jouriEncouragement = jouriEncouragement,
+            jouriReminders = jouriReminders
+        )
+    }
+
+    internal fun collectLiveReminders(
+        appointments: List<Appointment>,
+        nextMedication: NextMedicationSummary?,
+        waterProgressPercent: Int,
+        todayWaterMl: Int,
+        waterTargetMl: Int,
+        isPregnant: Boolean,
+        progressionWeeks: Int,
+        todayKickCount: Int,
+        babySummary: BabyWidgetSummary?,
+        nowMillis: Long
+    ): List<String> {
+        val list = mutableListOf<String>()
+        val soonAppt = appointments
+            .filter { !it.completed && it.dateTime > nowMillis && (it.dateTime - nowMillis) <= 72L * 3600_000L }
+            .minByOrNull { it.dateTime }
+        if (soonAppt != null) {
+            val hours = ((soonAppt.dateTime - nowMillis) / 3600_000L).coerceAtLeast(1L)
+            list.add("موعد «${soonAppt.title}» بعد ~$hours س 🏥")
+        }
+        if (nextMedication != null && nextMedication.isPendingToday) {
+            list.add("تذكير دواء «${nextMedication.name}» الساعة ${nextMedication.timeLabel} 💊")
+        }
+        if (babySummary != null && babySummary.nextVaccineTitle != null && babySummary.nextVaccineDaysLabel != null) {
+            list.add("تطعيم ${babySummary.babyName}: «${babySummary.nextVaccineTitle}» (${babySummary.nextVaccineDaysLabel}) 💉")
+        }
+        if (waterProgressPercent < 80) {
+            val leftMl = (waterTargetMl - todayWaterMl).coerceAtLeast(250)
+            list.add("فاضل $leftMl مل ماء لهدف اليوم — اشربي كوباية دلوقتي 💧")
+        }
+        if (isPregnant && progressionWeeks >= 24 && todayKickCount == 0) {
+            list.add("طمنيني على ركلات طفلكِ النهارده — اضغطي «👣 +ركلة» 🤍")
+        }
+        return list
+    }
+
+    internal fun pickEncouragingMessage(
+        motherName: String,
+        isPregnant: Boolean,
+        hasBaby: Boolean,
+        waterProgressPercent: Int,
+        waterStreakDays: Int,
+        medStreakDays: Int,
+        messageOffset: Int,
+        nowMillis: Long
+    ): String {
+        val pool = mutableListOf<String>()
+        if (waterStreakDays >= 2) {
+            pool.add("فخورة بيكي يا $motherName! $waterStreakDays أيام متتالية ترطيب ممتاز 🔥💧")
+        }
+        if (medStreakDays >= 2) {
+            pool.add("التزامكِ بأدويتكِ $medStreakDays أيام ورا بعض يستاهل تحية كبيرة يا $motherName 🌟")
+        }
+        if (waterProgressPercent >= 100) {
+            pool.add("بطلة النهارده يا $motherName! كملتي هدف الماء بالكامل 🤍💧")
+        }
+        when {
+            isPregnant -> {
+                pool.add("إنتِ قوية وحنونة وبتعملي معجزة حقيقية كل يوم يا $motherName 🤍")
+                pool.add("خدِي نفس عميق.. كل تعب النهارده بيتحوّل لأحلى لحظة لقاء قريباً 🌸")
+                pool.add("ربنا يتمّ لكِ على خير ويقرّ عينكِ بطفلكِ سالم معافى يا $motherName 🤲")
+            }
+            hasBaby -> {
+                pool.add("إنتِ أحلى وأحن أم لطفلكِ يا $motherName.. كل خطوة بتعمليها فارقة 🤍")
+                pool.add("متنسّيش نفسكِ وسط رعاية طفلكِ — كوباية ماء ودقيقة راحة حقّكِ 🌸")
+                pool.add("تعب السهر بيمر، والذكريات الحلوة مع صغيركِ بتفضل طول العمر 💕")
+            }
+            else -> {
+                pool.add("اهتمامكِ بصحتكِ النهارده أجمل هدية لنفسكِ يا $motherName 🌸")
+                pool.add("كل خطوة صغيرة بتفرق.. فخورة بيكي ومكملين سوا ✨")
+                pool.add("خلي يومكِ لطيف على قلبكِ — ابتسمي واشربي شوية ماء 🤍")
+            }
+        }
+        pool.add("خطوة بخطوة بتوصلي.. وأنا دايماً جنبكِ أفكّركِ وأشجّعكِ يا $motherName 💕")
+        val hour = Calendar.getInstance().apply { timeInMillis = nowMillis }.get(Calendar.HOUR_OF_DAY)
+        return pool[(hour + messageOffset).coerceAtLeast(0) % pool.size]
+    }
+
+    internal fun calculateWaterStreak(
+        waterLogs: List<WaterLog>,
+        targetMl: Int,
+        nowMillis: Long,
+        maxLookbackDays: Int = 30
+    ): Int {
+        if (waterLogs.isEmpty() || targetMl <= 0) return 0
+        val byDay = waterLogs.groupBy { startOfDayMillis(it.date) }
+            .mapValues { entry -> entry.value.sumOf { it.amountMl } }
+        var dayStart = startOfDayMillis(nowMillis)
+        var streak = 0
+        val todayMet = (byDay[dayStart] ?: 0) >= targetMl
+        if (!todayMet) {
+            dayStart -= DAY_MS
+        }
+        for (i in 0 until maxLookbackDays) {
+            if ((byDay[dayStart] ?: 0) >= targetMl) {
+                streak++
+                dayStart -= DAY_MS
+            } else {
+                break
+            }
+        }
+        return streak
+    }
+
+    internal fun calculateMedStreak(
+        scheduledMeds: List<MedicationLog>,
+        adherenceLogs: List<MedicationAdherenceLog>,
+        nowMillis: Long,
+        maxLookbackDays: Int = 30
+    ): Int {
+        if (scheduledMeds.isEmpty() || adherenceLogs.isEmpty()) return 0
+        val totalDaily = scheduledMeds.sumOf { it.timesPerDay.coerceAtLeast(1) }
+        if (totalDaily <= 0) return 0
+        val scheduledIds = scheduledMeds.map { it.id }.toSet()
+        val takenCountByDay = adherenceLogs
+            .filter { it.status == "TAKEN" && it.medicationId in scheduledIds }
+            .groupBy { startOfDayMillis(it.actualTime ?: it.scheduledTime) }
+            .mapValues { entry ->
+                entry.value
+                    .groupingBy { it.medicationId }
+                    .eachCount()
+                    .entries
+                    .sumOf { (medId, c) ->
+                        val maxForMed = scheduledMeds.firstOrNull { it.id == medId }?.timesPerDay?.coerceAtLeast(1) ?: 1
+                        c.coerceAtMost(maxForMed)
+                    }
+            }
+        var dayStart = startOfDayMillis(nowMillis)
+        if ((takenCountByDay[dayStart] ?: 0) < totalDaily) {
+            dayStart -= DAY_MS
+        }
+        var streak = 0
+        for (i in 0 until maxLookbackDays) {
+            if ((takenCountByDay[dayStart] ?: 0) >= totalDaily) {
+                streak++
+                dayStart -= DAY_MS
+            } else {
+                break
+            }
+        }
+        return streak
+    }
+
+    private fun formatTimeSince(eventMillis: Long?, nowMillis: Long): String {
+        if (eventMillis == null || eventMillis <= 0L) return "لا يوجد سجل"
+        val diffMin = ((nowMillis - eventMillis) / 60_000L).coerceAtLeast(0L)
+        return when {
+            diffMin < 2L -> "الآن ✓"
+            diffMin < 60L -> "منذ $diffMin د"
+            diffMin < 24L * 60L -> {
+                val h = diffMin / 60L
+                val m = diffMin % 60L
+                if (m == 0L) "منذ $h س" else "منذ $h س $m د"
+            }
+            else -> {
+                val d = diffMin / (24L * 60L)
+                "منذ $d يوم"
+            }
+        }
+    }
+
+    private fun buildBabySummary(
+        baby: BabyProfileEntity,
+        careLogs: List<BabyDailyCareLog>,
+        vaccinations: List<BabyVaccinationRecord>,
+        todayStart: Long,
+        todayEnd: Long,
+        nowMillis: Long
+    ): BabyWidgetSummary {
+        val babyLogs = careLogs.filter { it.babyId == baby.id }
+        val feedLogs = babyLogs.filter { it.careType == "FEED_BREAST" || it.careType == "FEED_FORMULA" }
+        val diaperLogs = babyLogs.filter { it.careType == "DIAPER_WET" || it.careType == "DIAPER_DIRTY" }
+
+        val lastFeed = feedLogs.maxOfOrNull { it.timestamp }
+        val lastDiaper = diaperLogs.maxOfOrNull { it.timestamp }
+        val todayFeeds = feedLogs.count { it.timestamp in todayStart until todayEnd }
+        val todayDiapers = diaperLogs.count { it.timestamp in todayStart until todayEnd }
+
+        val ageInfo = BabyCareEngine.calculateBabyAge(baby.birthDateMillis, nowMillis)
+        val babyVaccines = vaccinations.filter { it.babyId == baby.id }
+        val nextVac = BabyCareEngine.computeScheduleForBaby(baby.birthDateMillis, babyVaccines, nowMillis)
+            .filter { !it.def.isCompulsory.not() && it.record?.isTaken != true }
+            .minByOrNull { it.dueDateMillis }
+            ?: BabyCareEngine.computeScheduleForBaby(baby.birthDateMillis, babyVaccines, nowMillis)
+                .firstOrNull { it.record?.isTaken != true }
+
+        val nextVacDays = nextVac?.let {
+            when {
+                it.daysUntilDue < 0 -> "مستحق (${-it.daysUntilDue} ي)"
+                it.daysUntilDue == 0 -> "اليوم 💉"
+                it.daysUntilDue == 1 -> "غداً 💉"
+                else -> "بعد ${it.daysUntilDue} يوم"
+            }
+        }
+
+        val lastFeedLog = feedLogs.maxByOrNull { it.timestamp }
+        val lastFeedSide = lastFeedLog?.side?.takeIf { it == "يمين" || it == "شمال" }
+        val suggestedNextSide = when (lastFeedSide) {
+            "يمين" -> "شمال"
+            "شمال" -> "يمين"
+            else -> "يمين"
+        }
+
+        return BabyWidgetSummary(
+            babyId = baby.id,
+            babyName = baby.name.ifBlank { "طفلي" },
+            ageLabel = ageInfo.displayAr,
+            todayFeedsCount = todayFeeds,
+            todayDiapersCount = todayDiapers,
+            lastFeedLabel = formatTimeSince(lastFeed, nowMillis),
+            lastDiaperLabel = formatTimeSince(lastDiaper, nowMillis),
+            nextVaccineTitle = nextVac?.def?.titleAr,
+            nextVaccineDaysLabel = nextVacDays,
+            lastFeedSide = lastFeedSide,
+            suggestedNextSide = suggestedNextSide
         )
     }
 
@@ -349,19 +703,23 @@ object WidgetDataResolver {
         completedMedsToday: Int,
         totalScheduledMedsToday: Int,
         waterProgressPercent: Int,
+        todayKickCount: Int = 0,
+        babySummary: BabyWidgetSummary? = null,
         periodLogs: List<PeriodLog>,
         rawHighlight: WidgetContextHighlight,
+        messageOffset: Int = 0,
         nowMillis: Long
     ): Triple<String, Int, String?> {
         val babyCall = babyNickname ?: "طفلكِ"
+        val userCycled = messageOffset > 0
 
-        // 1. Imminent appointment within 48h always surfaces first
-        if (rawHighlight.targetSubScreen == "appointments") {
+        // 1. Imminent appointment within 48h always surfaces first (unless user taps to cycle)
+        if (!userCycled && rawHighlight.targetSubScreen == "appointments") {
             return Triple("جوري: يا $motherName، ${rawHighlight.text.removePrefix("🏥 ")} 💕", 4, "appointments")
         }
 
         // 2. Pending medication due soon or overdue (within 90 min or overdue)
-        if (nextMedication != null && nextMedication.isPendingToday) {
+        if (!userCycled && nextMedication != null && nextMedication.isPendingToday) {
             val minsUntil = ((nextMedication.scheduledTimeMillis - nowMillis) / 60_000.0).roundToInt()
             if (minsUntil <= 90) {
                 val verb = if (minsUntil < -10) "فات موعد" else if (minsUntil <= 10) "حان وقت" else "قرب موعد"
@@ -374,7 +732,7 @@ object WidgetDataResolver {
         }
 
         // 3. Very close to delivery (<= 21 days left or week >= 37)
-        if (progression != null && progression.remainingDays in 0..21) {
+        if (!userCycled && progression != null && progression.remainingDays in 0..21) {
             val msg = if (progression.remainingDays == 0) {
                 "جوري: ما شاء الله يا $motherName! وصلنا لموعد الولادة، ربنا يقومكِ بالسلامة ويفرحكِ بـ $babyCall 🤍"
             } else {
@@ -384,15 +742,50 @@ object WidgetDataResolver {
             return Triple(msg, 4, sub)
         }
 
-        // 4. Pregnant: warmly celebrate fetal growth, actual vs expected weight, or delivery countdown
+        // 3.5. Post-birth Baby Care warm voice messages
+        if (babySummary != null) {
+            val hour = Calendar.getInstance().apply { timeInMillis = nowMillis }.get(Calendar.HOUR_OF_DAY)
+            val slot = if (userCycled) (hour + messageOffset) % 3 else hour % 3
+            return when (slot) {
+                0 -> Triple(
+                    "جوري: ما شاء الله! عمر ${babySummary.babyName} ${babySummary.ageLabel} • آخر رضعة ${babySummary.lastFeedLabel} 🤍",
+                    4,
+                    "baby_care"
+                )
+                1 -> {
+                    val vac = babySummary.nextVaccineTitle
+                    val vacLabel = babySummary.nextVaccineDaysLabel
+                    if (vac != null && vacLabel != null) {
+                        Triple("جوري: التطعيم القادم لـ ${babySummary.babyName}: «$vac» ($vacLabel) 💉", 4, "baby_care")
+                    } else {
+                        Triple("جوري: سجّلنا ${babySummary.todayFeedsCount} رضعة و${babySummary.todayDiapersCount} حفاض لـ ${babySummary.babyName} اليوم 🌸", 4, "baby_care")
+                    }
+                }
+                else -> Triple(
+                    "جوري: يا $motherName، لا تنسي شرب الماء مع الرضاعة! وصلنا ${waterProgressPercent}% من هدف اليوم 💧",
+                    2,
+                    null
+                )
+            }
+        }
+
+        // 4. Pregnant: warmly celebrate fetal growth, actual vs expected weight, kicks, meds, or delivery countdown
         if (progression != null && fetalAssessment != null) {
             val hour = Calendar.getInstance().apply { timeInMillis = nowMillis }.get(Calendar.HOUR_OF_DAY)
             val weightStr = FetalStandardData.formatWeightArabic(fetalAssessment.actualWeightGrams)
             val expectedStr = FetalStandardData.formatWeightArabic(fetalAssessment.expectedWeightGrams)
             val matched = fetalAssessment.weightMatchedStandard
-            val slot = hour % 3
+            val slot = if (userCycled) (hour + messageOffset) % 4 else hour % 3
 
             return when {
+                slot == 3 && progression.weeks >= 24 -> {
+                    val kickText = if (todayKickCount > 0) {
+                        "ما شاء الله! سجلنا $todayKickCount ركلة لـ $babyCall النهارده 🤍"
+                    } else {
+                        "طمنيني على ركلات $babyCall النهارده! اضغطي «👣 ركلة» 🌸"
+                    }
+                    Triple("جوري: $kickText", 4, "fetal_kicks")
+                }
                 hasRealUltrasoundLog && slot == 0 -> {
                     Triple(
                         "جوري: ما شاء الله! وزن $babyCall $weightStr (حجم ${matched.fruitComparison} ${matched.icon}) والمتوقع $expectedStr 🤍",

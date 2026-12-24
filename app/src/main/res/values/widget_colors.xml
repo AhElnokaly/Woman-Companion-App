@@ -1,19 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_surface">#FDF8FA</color>
+    <!-- Exact Jouri App Light Theme (Primitives: BlossomCream / Emerald) -->
+    <color name="widget_surface">#F6FAF8</color>
+    <color name="widget_surface_end">#ECF4F1</color>
     <color name="widget_card_surface">#FFFFFF</color>
-    <color name="widget_border">#F3D5DF</color>
-    <color name="widget_card_border">#F7E6EC</color>
-    <color name="widget_text_primary">#2F2A37</color>
-    <color name="widget_text_secondary">#7A7385</color>
-    <color name="widget_accent_primary">#E85D88</color>
-    <color name="widget_accent_primary_soft">#FCE7EF</color>
-    <color name="widget_accent_water">#2A9D8F</color>
-    <color name="widget_accent_water_soft">#E0F4F1</color>
-    <color name="widget_accent_voice">#7B61FF</color>
-    <color name="widget_accent_done">#2E9E6B</color>
-    <color name="widget_accent_undo">#6E6578</color>
-    <color name="widget_progress_track">#EFE4E9</color>
-    <color name="widget_chip_surface">#F5EDF2</color>
+    <color name="widget_border">#D4E6DF</color>
+    <color name="widget_card_border">#DCECE6</color>
+    <color name="widget_text_primary">#1A2E26</color>
+    <color name="widget_text_secondary">#546E7A</color>
+    <color name="widget_accent_primary">#00A884</color>
+    <color name="widget_accent_secondary">#F06292</color>
+    <color name="widget_accent_primary_soft">#E8F7F2</color>
+    <color name="widget_accent_water">#0288D1</color>
+    <color name="widget_accent_water_soft">#E1F5FE</color>
+    <color name="widget_accent_voice">#F06292</color>
+    <color name="widget_accent_done">#00897B</color>
+    <color name="widget_accent_undo">#546E7A</color>
+    <color name="widget_progress_track">#D7EAE3</color>
+    <color name="widget_chip_surface">#E8F7F2</color>
     <color name="widget_on_accent">#FFFFFF</color>
 </resources>

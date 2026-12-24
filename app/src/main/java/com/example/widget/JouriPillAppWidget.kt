@@ -9,7 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Dedicated slim 4x1 capsule pill widget for quick status, water, and voice logging.
+ * Dedicated slim 4x1 capsule pill widget for quick status, water, theme toggle, and voice logging.
  */
 class JouriPillAppWidget : AppWidgetProvider() {
 
@@ -26,13 +26,20 @@ class JouriPillAppWidget : AppWidgetProvider() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val snapshot = WomanCompanionAppWidget.loadSnapshot(appContext)
                 for (id in appWidgetIds) {
+                    val config = WidgetConfigStore.load(appContext, id)
+                    val snapshot = WomanCompanionAppWidget.loadSnapshot(
+                        context = appContext,
+                        showBabyNickname = config.showBabyNickname,
+                        messageOffset = config.messageOffset
+                    )
                     val views = WomanCompanionAppWidget.bindPillViews(
                         context = appContext,
                         appWidgetId = id,
                         snapshot = snapshot,
-                        opacityPercent = 96
+                        opacityPercent = config.opacityPercent,
+                        themeStyle = config.themeStyle,
+                        privacyMode = config.privacyMode
                     )
                     appWidgetManager.updateAppWidget(id, views)
                 }
@@ -42,5 +49,10 @@ class JouriPillAppWidget : AppWidgetProvider() {
                 pendingResult.finish()
             }
         }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        appWidgetIds.forEach { WidgetConfigStore.clear(context, it) }
     }
 }

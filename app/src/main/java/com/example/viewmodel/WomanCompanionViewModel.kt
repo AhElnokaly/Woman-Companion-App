@@ -2438,6 +2438,7 @@ class WomanCompanionViewModel(
                     )
                 )
             }
+            WomanCompanionAppWidget.updateAllWidgets(getApplication())
         }
     }
 
@@ -2473,6 +2474,7 @@ class WomanCompanionViewModel(
         viewModelScope.launch(coroutineExceptionHandler) {
             val current = repository.getAppLockSettings() ?: AppLockSettings()
             repository.saveAppLockSettings(current.copy(isDarkMode = !current.isDarkMode))
+            WomanCompanionAppWidget.updateAllWidgets(getApplication())
         }
     }
 
